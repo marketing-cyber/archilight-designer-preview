@@ -26,7 +26,7 @@ function fromB64url(str) {
 export function encodeState(s) {
   const keys = s.edited ? KEYS : KEYS.filter((k) => !['fixtures', 'track', 'cove'].includes(k));
   const out = Object.fromEntries(keys.map((k) => [k, s[k]]));
-  // The starter counts the customer set (− / + on the starter row), per room: { living: 12 }.
+  // The downlight counts the customer set (− / + on the downlight row), per room: { living: 12 }.
   const sc = starterCounts(s.starterCounts);
   if (sc) out.sc = sc;
   // Rooms where she removed every downlight: ['living'].

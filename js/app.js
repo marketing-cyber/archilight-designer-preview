@@ -102,7 +102,7 @@ function place(entry) {
     const finish = p.finishes.includes(s.finish) ? s.finish
       : p.finishes.find((f) => f === `${base} and ${base}`) || p.finishes.find((f) => f.startsWith(`${base} `))
         || (p.finishes.includes('White') ? 'White' : p.finishes[0]);
-    // A starter count she set in this room is kept for the new model (S.pickDownlight).
+    // The count she set, or the count of the model she is replacing, is kept (S.pickDownlight).
     const r = S.pickDownlight({ ...s, finish }, entry.handle);
     // The product card would cover the room: it opens from the list-row picture or by clicking
     // the light in the room instead.
@@ -143,14 +143,13 @@ function lightSummary(s = app.state) {
   return summaries.get(s);
 }
 
-// One row per product seen in the room (see inroom.js); downlight rows have − / + (minimum 1).
+// One row per product seen in the room (see inroom.js); every row has − / + and Remove.
 const picks = () => pickRows(app.state);
 
 function removePick(key) {
   const s = app.state;
-  if (key === 'none') return undefined;
   app.selected = null;
-  // "Remove all downlights" (starter or picked row): every downlight goes, starters included.
+  // Remove on the downlight row (starter or picked), or its count at 0: every downlight goes.
   if (key === 'down' || key === 'starter') {
     commit(S.removeDownlights(s));
     return toast('Removed all downlights. Undo to bring them back.');
@@ -163,35 +162,27 @@ function removePick(key) {
 
 const MAX_COUNT = S.MAX_COUNT;
 
-// Set a product's quantity (− / + or typed); 0 removes it. Downlight rows (starter or picked)
-// stay at 1 or more: only "Remove all downlights" takes them to zero.
-const isDownRow = (row) => row.key === 'starter' || row.key === 'down';
+// Set a product's quantity (− / + or typed); 0 removes it, downlights too (they are optional).
+// On the downlight row any count, even its own, makes the downlights her pick (S.setDownCount).
+const isDownRow = (row) => row.type === 'down';
 function setCount(key, n) {
   const row = picks().find((x) => x.key === key);
-  if (!row || row.none || !Number.isFinite(n)) return render();
-  n = Math.min(MAX_COUNT, Math.round(n));
-  if (isDownRow(row)) n = Math.max(1, n);
-  if (n === row.qty) return render();
+  if (!row || !Number.isFinite(n)) return render();
+  n = Math.max(0, Math.min(MAX_COUNT, Math.round(n)));
+  if (n === row.qty && !row.starter) return render();
   return stepPick(key, n - row.qty);
 }
 
 function stepPick(key, delta) {
   const s = app.state;
   const row = picks().find((x) => x.key === key);
-  if (!row || row.none) return undefined;
-  // A slip of − never takes the room dark: 1 at least. Zero is "Remove all downlights".
-  if (isDownRow(row) && row.qty + delta < 1) return toast('At least 1 downlight. To take them all out, use Remove all downlights.', { see: false });
-  if (row.starter) {
-    // The count is kept for this room.
-    if (row.qty + delta > MAX_COUNT) return toast(`Up to ${MAX_COUNT} here.`);
-    return commit(S.setStarterCount(s, row.qty + delta));
-  }
+  if (!row) return undefined;
   if (row.qty + delta < 1) return removePick(key);
-  if (key === 'down' || key === 'head') {
-    if (row.qty + delta > MAX_COUNT) return toast(`Up to ${MAX_COUNT} here.`);
-    // Old links may hold a few task downlights too (see S.setLayerTotal). Any count the room
-    // started with can go up or down (no 1 to 24 clamp).
-    return commit(S.setLayerTotal(s, key === 'down' ? 'down' : 'track', row.qty + delta, furniture()));
+  if (row.qty + delta > MAX_COUNT && (isDownRow(row) || key === 'head')) return toast(`Up to ${MAX_COUNT} here.`);
+  if (isDownRow(row)) return commit(S.setDownCount(s, row.qty + delta, furniture()));
+  if (key === 'head') {
+    // Any count the room started with can go up or down (no 1 to 24 clamp).
+    return commit(S.setLayerTotal(s, 'track', row.qty + delta, furniture()));
   }
   let st = s;
   let id = null;
@@ -250,48 +241,26 @@ const swatches = (row) => (row.finishes.length > 1 ? `<span class="swatches" rol
 
 const stepper = (row, min) => `<span class="stepper"><button type="button" data-step="-1" data-pick="${esc(row.key)}" aria-label="One fewer">−</button><input type="number" inputmode="numeric" min="${min}" max="${MAX_COUNT}" name="count" data-pick="${esc(row.key)}" value="${row.qty}" aria-label="How many"><button type="button" data-step="1" data-pick="${esc(row.key)}" aria-label="One more">+</button></span>`;
 
-const removeDown = (key) => `<button type="button" class="link" data-remove="${key}" aria-label="Remove all downlights">Remove all downlights</button>`;
-
-// Starter downlights light the room until the customer picks a downlight: shown, never quoted.
-// − / + sets how many (1 at least); "Remove all downlights" takes them all out.
-function starterRow(row) {
-  return `<li class="row is-starter">
-    <button type="button" class="row-pic" data-card="down" aria-label="See ${esc(row.name)} up close"><img src="${esc(row.image)}" alt="" width="56" height="56" loading="lazy"></button>
-    <div class="row-text">
-      <p class="row-name"><a href="${esc(row.url)}" target="_blank" rel="noopener">${esc(row.name)}</a> <span class="row-tag">Starter downlight</span></p>
-      <p class="muted small row-note">Not on your quote. Pick a model to choose your own.</p>
-      <p class="row-actions">${stepper(row, 1)}<button type="button" class="secondary" data-action="choose-down">Choose a downlight</button>${removeDown('starter')}</p>
-    </div>
-  </li>`;
-}
-
-// No downlights in the room (she removed them): add the starters back or choose one.
-function noneRow() {
-  return `<li class="row is-starter is-none">
-    <div class="row-text">
-      <p class="row-name">No downlights</p>
-      <p class="row-actions"><button type="button" class="secondary" data-action="add-starters">Add starter downlights</button><button type="button" class="secondary" data-action="choose-down">Choose a downlight</button></p>
-    </div>
-  </li>`;
-}
-
+// Every row, the downlight row too (starter or picked): picture, name, type line, − / + and Remove.
+// The downlight row's type line has a small "Change" that lists every downlight in step 2.
 function pickRow(row) {
-  if (row.none) return noneRow();
-  if (row.starter) return starterRow(row);
-  const qty = row.type === 'strip' ? `<span class="qty">${row.metres} m</span>`
-    : stepper(row, row.key === 'down' ? 1 : 0);
+  const isDown = row.type === 'down';
+  const qty = row.type === 'strip' ? `<span class="qty">${row.metres} m</span>` : stepper(row, 0);
   const pic = `<img src="${esc(row.image)}" alt="" width="56" height="56" loading="lazy">`;
   return `<li class="row">
-    ${row.key === 'down' || row.key === 'head' ? `<button type="button" class="row-pic" data-card="${row.key}" aria-label="See ${esc(row.name)} up close">${pic}</button>` : pic}
+    ${isDown || row.key === 'head' ? `<button type="button" class="row-pic" data-card="${isDown ? 'down' : row.key}" aria-label="See ${esc(row.name)} up close">${pic}</button>` : pic}
     <div class="row-text">
       <p class="row-name"><a href="${esc(row.url)}" target="_blank" rel="noopener">${esc(row.name)}</a></p>
-      <p class="why">${esc(C.TYPES[row.type])}${row.finish ? ` · ${esc(row.finish)}` : ''}</p>
+      <p class="why">${esc(C.TYPES[row.type])}${row.finish ? ` · ${esc(row.finish)}` : ''}${isDown ? ` · <button type="button" class="link link-inline" data-action="choose-down" aria-label="Change downlight model">Change</button>` : ''}</p>
       ${swatches(row)}
       ${row.note ? `<p class="muted small row-note">${esc(row.note)}</p>` : ''}
-      <p class="row-actions">${qty}${row.key === 'down' ? removeDown('down') : `<button type="button" class="link" data-remove="${esc(row.key)}">Remove</button>`}</p>
+      <p class="row-actions">${qty}<button type="button" class="link" data-remove="${esc(row.key)}"${isDown ? ' aria-label="Remove downlights"' : ''}>Remove</button></p>
     </div>
   </li>`;
 }
+
+// The light card's marker: a small sun (decorative; the card says the level in words).
+const SUN = '<svg viewBox="0 0 24 24" width="16" height="16" focusable="false"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>';
 
 const ICON = {
   prev: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m14 6-6 6 6 6"/></svg>',
@@ -439,31 +408,45 @@ function renderEditor() {
   el.hidden = !html;
 }
 
-// The room's estimated light level, once, above the products: a big number, the target and the
-// standard in the room's own words, and how the light reads.
+// The room's light level, once, above the products: a plain headline, a Too dim / Just right /
+// Too bright scale with a sun marker, how even the light is, then the lux figures, small.
 function lightSummaryHtml() {
-  const l = lightSummary();
-  if (!l) return '<div class="light-summary"><p class="light-summary-none">Estimate unavailable</p></div>';
-  return `<div class="light-summary">
-      <p class="light-summary-label">Estimated average light level</p>
-      <p class="light-summary-value"><span>${l.lux}</span> <span class="light-summary-unit">lx</span></p>
-      ${l.reference ? `<p class="light-summary-reference">${esc(l.reference)}</p>` : ''}
-      <p class="light-summary-status ${l.ok ? 'is-ok' : 'is-warning'}">${esc(l.status)}</p>
-      ${l.patches ? `<p class="light-summary-status is-warning light-summary-patches">${esc(l.patches)}</p>` : ''}
+  const c = P.lightCard(lightSummary(), ROOMS[app.state.room]);
+  if (!c) return '<div class="light-summary"><p class="light-summary-none">Estimate unavailable</p></div>';
+  const icon = c.evenness === 'Even light' ? '✓' : c.evenness === 'Patchy light' ? '◐' : '○';
+  return `<div class="light-summary light-band-${c.band || 'none'}">
+      <p class="light-summary-headline"><span class="sr">Estimated average light level: </span>${esc(c.headline)}</p>
+      ${c.marker == null ? '' : `<div class="light-scale" role="img" aria-label="${esc(`${c.headline}, on a scale from too dim through just right to too bright`)}">
+        <div class="light-scale-track"><span class="light-scale-marker" style="left:${c.marker.toFixed(1)}%" aria-hidden="true">${SUN}</span></div>
+        <div class="light-scale-labels" aria-hidden="true"><span>Too dim</span><span>Just right</span><span>Too bright</span></div>
+      </div>`}
+      <div class="light-summary-meta"><p class="light-summary-evenness"><span aria-hidden="true">${icon}</span> ${esc(c.evenness)}</p>
+      <p class="light-summary-reference">${esc(c.numbers)}</p></div>
+      ${c.advice ? `<p class="light-summary-advice">${esc(c.advice)}</p>` : ''}
     </div>`;
+}
+
+// The card's headline and evenness, said once when they change (a live region that is not
+// re-rendered, so screen readers hear it; the card itself is replaced on every render).
+function announceLight() {
+  const c = P.lightCard(lightSummary(), ROOMS[app.state.room]);
+  const msg = c ? `Light level: ${c.headline}. ${c.evenness}.` : '';
+  const el = $('#light-status');
+  if (el && el.textContent !== msg) el.textContent = msg;
 }
 
 function renderShop() {
   const rows = picks();
   const chosen = hasPicks(rows);
-  const count = rows.filter((r) => !r.none).length;
+  const count = rows.length;
   const focused = document.activeElement?.id === 'search';
   if (!$('#search')) {
     $('#shop-search').innerHTML = `
       ${step(2, 'Find a light', 'find-heading')}
       <label class="search"><span class="sr">Search Archilight lights</span><input id="search" type="search" placeholder="Search by name or SKU" autocomplete="off"></label>
       <div class="filter-tags" role="group" aria-label="Light type">${C.FILTERS.map((f) => `<button type="button" class="filter-tag" data-filter="${f.key}" aria-pressed="false"><span>${f.label}</span></button>`).join('')}</div>
-      <div id="search-status" class="sr" role="status" aria-live="polite" aria-atomic="true"></div><div id="results"></div>`;
+      <div id="search-status" class="sr" role="status" aria-live="polite" aria-atomic="true"></div><div id="results"></div>
+      <div id="light-status" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>`;
   }
   for (const b of $('#shop-search').querySelectorAll('[data-filter]')) b.setAttribute('aria-pressed', String(b.dataset.filter === app.filter));
   renderResults();
@@ -476,7 +459,7 @@ function renderShop() {
     </div>
     ${lightSummaryHtml()}
     ${rows.length ? `<ul class="picks">${rows.map(pickRow).join('')}</ul>` : ''}
-    ${chosen ? '' : '<p class="muted">Pick a light to start your list.</p>'}
+    ${chosen ? '' : `<p class="muted">${rows.length ? 'Nothing on your quote yet. Pick a light or change a count to add it.' : 'Pick a light to start your list.'}</p>`}
     ${chosen ? `<button type="button" class="primary wide" data-action="quote">Ask for a quote</button>
       <p class="muted small">We copy your list and open the Archilight enquiry form in a new tab. Paste the list in and send it. Nothing is sent until you do.</p>` : ''}
     ${app.copyMsg ? `<p class="${app.copyOk ? 'ok-msg' : 'field-msg'}" role="status">${esc(app.copyMsg)}</p>` : ''}
@@ -486,6 +469,7 @@ function renderShop() {
       <p>Archilight is sold in New Zealand by <b>${DISTRIBUTOR.name}</b>.</p>
       <a class="text-link" href="${DISTRIBUTOR.url}" target="_blank" rel="noopener">See all Archilight at ${DISTRIBUTOR.name} ↗</a>
     </div>`;
+  announceLight();
 }
 
 // ---- 3D stage --------------------------------------------------------------------------------------
@@ -591,7 +575,7 @@ function pickRoom(key) {
   app.view3d?.resetView();
 }
 
-// From the starter row: show every downlight in step 2 and take the customer there.
+// "Change" on the downlight row: show every downlight in step 2 and take the customer there.
 function chooseDownlight() {
   app.query = ''; app.filter = 'down'; app.page = 0;
   $('#search').value = '';
@@ -606,14 +590,6 @@ function chooseDownlight() {
     window.scrollTo({ top: Math.max(0, top), behavior });
   } else heading.scrollIntoView({ block: 'start', behavior });
   toast(`Showing all ${C.search('', 'down').length} downlights. Pick one to use in the room.`, { see: false });
-}
-
-// From the "No downlights" row: the starters come back at the rule's count or the one she set.
-function addStarters() {
-  app.selected = null;
-  commit(S.addStarterDownlights(app.state));
-  const n = app.state.fixtures.filter((f) => f.layer === 'down').length;
-  return toast(`${n} starter downlight${n === 1 ? '' : 's'} added.`);
 }
 
 const withoutRoom = (counts, room) => Object.fromEntries(Object.entries(counts || {}).filter(([k]) => k !== room));
@@ -640,7 +616,6 @@ function onClick(e) {
   switch (d.action) {
     case 'clear-search': app.query = ''; app.filter = 'all'; app.page = 0; $('#search').value = ''; renderShop(); return $('#search').focus();
     case 'choose-down': return chooseDownlight();
-    case 'add-starters': return addStarters();
     case 'deselect': return select(null);
     case 'quote': return askQuote();
     case 'clear-all':
@@ -720,7 +695,6 @@ function init() {
 
 window.__planner = {
   pickRoom, place: (id) => place(C.entryById(id)), undo, removePick, stepPick, setCount, setFinish,
-  addStarters,
   picks, quoteText: () => scheduleText(app.state, buildSchedule(app.state), location.href),
   view3dIsBlank: () => (app.view3d ? app.view3d.isBlank() : true),
   measure: () => app.view3d?.measure() ?? null,

@@ -55,6 +55,7 @@ input[type=checkbox] { accent-color: var(--ink); width: 18px; height: 18px; }
 .select-hint { padding: 12px 14px; background: var(--sage); margin: 0 0 4px; }
 .text-link { display: inline-block; border-bottom: 1px solid currentColor; padding: 8px 0; font-size: 14px; text-decoration: none; }
 .link { background: none; border: 0; padding: 6px 0; color: var(--ink); border-bottom: 1px solid currentColor; cursor: pointer; font-size: 13px; }
+.link-inline { padding: 2px 0; font-size: inherit; line-height: inherit; }
 .link:disabled { color: var(--muted); border-bottom-color: transparent; cursor: default; opacity: .6; }
 
 /* settings, editor */
@@ -137,7 +138,6 @@ img.cutout { object-fit: contain !important; }
 .empty-results { margin: 12px 0; }
 #shop-list { border-top: 1px solid var(--ink); }
 .row-note { margin: 2px 0 4px; }
-.row-tag { display: inline-block; margin-left: 4px; padding: 1px 8px; border: 1px solid var(--control-line); border-radius: 999px; font-size: 11px; line-height: 18px; color: var(--muted); letter-spacing: 0; vertical-align: 1px; white-space: nowrap; }
 .row-actions .secondary { background: transparent; border: 1px solid var(--control-line); border-radius: 0; padding: 8px 14px; min-height: 44px; cursor: pointer; color: var(--ink); font-size: 14px; }
 .row-actions .secondary:hover { background: var(--sage); }
 .row-actions .secondary:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
@@ -149,8 +149,6 @@ img.cutout { object-fit: contain !important; }
 .row-name a { text-decoration: none; border-bottom: 1px solid var(--line); }
 .why { margin: 2px 0 6px; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 6px 0 0; }
-.is-starter .row-actions { flex-wrap: wrap; gap: 10px 16px; }
-.row.is-none { grid-template-columns: minmax(0, 1fr); }
 .qty { color: var(--muted); font-size: 13px; }
 .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); }
 .stepper button { width: 32px; height: 32px; border: 0; background: none; cursor: pointer; font-size: 16px; }
@@ -268,7 +266,7 @@ img.cutout { object-fit: contain !important; }
 #chosen-heading:focus { outline: none; }
 #chosen-heading:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 .section-heading .link { flex: none; }
-#shop-list { margin-top: 12px; padding-top: 12px; }
+#shop-list { margin-top: 10px; padding-top: 10px; }
 
 /* 1 Room: an even grid, two columns on phones, four (two rows) in a desktop panel of 380 px or
    more, so "3 In this room" starts higher. */
@@ -305,9 +303,9 @@ img.cutout { object-fit: contain !important; }
 .results-carousel { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 6px; }
 .results-page { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 8px; min-width: 0; }
 .result { position: relative; display: flex; flex-direction: column; min-width: 0; padding: 0; border: 1px solid var(--control-line); border-radius: 0; background: var(--white); color: var(--ink); text-align: left; cursor: pointer; }
-.result-photo { display: block; aspect-ratio: 1; overflow: hidden; }
+.result-photo { display: block; aspect-ratio: 4 / 3; overflow: hidden; }
 .result-photo img { width: 100%; height: 100%; object-fit: contain; padding: 4%; transform: scale(var(--zoom, 1)); }
-.result-text { display: grid; align-content: start; flex: 1; gap: 3px; min-height: 68px; padding: 8px; background: var(--sage); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.result-text { display: grid; align-content: start; flex: 1; gap: 3px; padding: 8px; background: var(--sage); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .result-text small { font-size: 12px; line-height: 16px; color: var(--ink); }
 .result:hover { border-color: var(--ink); }
 .result:hover .result-text { background: var(--sage-2); }
@@ -318,16 +316,20 @@ img.cutout { object-fit: contain !important; }
 .result-marker .ui-icon { width: 16px; height: 16px; }
 .results-position { margin: 4px 0 0; text-align: center; color: var(--muted); font-size: 12px; line-height: 18px; }
 
-/* 3 In this room: the room's light level once, as a big number */
-.light-summary { padding: 10px 16px; margin: 0 0 12px; background: var(--sage); color: var(--ink); border-left: 2px solid var(--ink); }
+/* 3 In this room: the room's light level once, in words on a Too dim / Just right / Too bright scale */
+.light-summary { padding: 8px 14px; margin: 0 0 8px; background: var(--sage); color: var(--ink); border-left: 2px solid var(--ink); }
 .light-summary p { margin: 0; }
-.light-summary-label, .light-summary-reference, .light-summary-status { font-size: 13px; line-height: 20px; }
-.light-summary-value { padding: 0 0 2px; font-size: 40px; line-height: 44px; font-weight: 500; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
-.light-summary-unit { font-size: 20px; font-weight: 400; letter-spacing: 0; }
-.light-summary-status { padding-top: 4px; }
-.light-summary-status.is-ok { color: var(--ok); }
-.light-summary-status.is-warning { color: var(--low); }
-.light-summary-status.light-summary-patches { padding-top: 0; }
+.light-summary-reference, .light-summary-advice { font-size: 12px; line-height: 18px; }
+.light-summary-headline { font-size: 18px; line-height: 24px; font-weight: 600; }
+.light-summary-evenness { font-size: 13px; line-height: 20px; }
+.light-summary-evenness > span { display: inline-block; width: 16px; }
+.light-summary-advice { padding-top: 3px; }
+.light-scale { margin: 9px 0 0; }
+.light-summary-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.light-scale-track { position: relative; height: 6px; border-radius: 4px; background: linear-gradient(to right, #797f89 0 33.333%, #536c56 33.333% 66.667%, #a47838 66.667%); }
+.light-scale-marker { position: absolute; top: 50%; transform: translate(-50%, -50%); width: 22px; height: 22px; border: 1px solid var(--ink); border-radius: 50%; background: #fff; color: #253129; display: grid; place-items: center; }
+.light-scale-marker svg { display: block; }
+.light-scale-labels { display: grid; grid-template-columns: repeat(3, 1fr); padding-top: 6px; font-size: 11px; line-height: 14px; text-align: center; }
 .light-summary-none { font-size: 15px; }
 
 @media (max-width: 760px) {

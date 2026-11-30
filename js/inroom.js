@@ -13,10 +13,10 @@ export function trackInfo(s) {
   return `${n} head${n === 1 ? '' : 's'} on a ${run} m track`;
 }
 
-// Rows in list order. A downlight row is the customer's pick (`key: 'down'`) or, while they
-// have not picked one, the starter row (`key: 'starter'`: − / + and a typed count, minimum 1;
-// "Remove downlights", no finishes, not quoted). With no downlights at all (she removed them)
-// it is the "No downlights" row (`key: 'none'`, qty 0).
+// Rows in list order. A downlight row is the customer's pick (`key: 'down'`) or, while she
+// has not touched it, the starter row (`key: 'starter'`: no finishes, not quoted). Both look
+// like any other row; touching the starter count makes it her pick. With no downlights (she
+// removed them) there is no downlight row at all.
 export function pickRows(s) {
   const out = [];
   const downs = s.fixtures.filter((f) => f.layer === 'down');
@@ -24,9 +24,6 @@ export function pickRows(s) {
     const p = P.productByHandle(downs[0].handle);
     const row = { type: 'down', name: C.shortName(p.name), image: P.thumb(p.image, p.handle), url: p.url, qty: downs.length };
     out.push(s.pd ? { ...row, key: 'down', finishes: p.finishes, finish: s.finish } : { ...row, key: 'starter', starter: true, finishes: [] });
-  } else {
-    // No downlights at all (she removed them): a small row to add starters back or choose one.
-    out.push({ key: 'none', type: 'none', none: true, name: 'No downlights', qty: 0, finishes: [] });
   }
   const heads = s.fixtures.filter((f) => f.layer === 'track');
   if (heads.length) {
@@ -52,13 +49,13 @@ export function pickRows(s) {
 }
 
 // True when the list holds something the customer chose (so there is a quote and "Remove all").
-export const hasPicks = (rows) => rows.some((r) => !r.starter && !r.none);
+export const hasPicks = (rows) => rows.some((r) => !r.starter);
 
 // What the list shows, per kind: { down, track, strip, 'decor:<pid>' }. A strip counts as 1.
 export function listedCounts(s) {
   const out = { down: 0, track: 0, strip: 0 };
   for (const r of pickRows(s)) {
-    if (r.type === 'down' || r.type === 'none') out.down += r.qty;
+    if (r.type === 'down') out.down += r.qty;
     else if (r.type === 'head') out.track += r.qty;
     else if (r.type === 'strip') out.strip += 1;
     else out[r.key] = (out[r.key] || 0) + r.qty;

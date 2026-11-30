@@ -286,7 +286,7 @@ export function restyleDownlights(s, handle) {
 // Most lights of one product the − / + and typed count allow.
 export const MAX_COUNT = 400;
 
-// The starter count the customer set for this room (− / + on the starter row), or null.
+// The downlight count the customer set in this room (setDownCount), or null.
 export function starterCountFor(s, room = s.room) {
   const n = s.starterCounts?.[room];
   return Number.isInteger(n) && n >= 1 ? Math.min(MAX_COUNT, n) : null;
@@ -342,32 +342,45 @@ function withNoDown(s, room, on) {
 }
 export const clearNoDown = (s, room = s.room) => withNoDown(s, room, false);
 
-// "Remove downlights" (starter or picked row): no downlights in this room, starters included.
-// The 1-or-more − / + never gets here; only this explicit Remove reaches zero.
+// Remove on the downlight row, or its count taken to 0 (starter or picked): no downlights in
+// this room, starters included. Kept per room (noDown) until she picks a downlight again.
 export function removeDownlights(s) {
   return starterDownlights(withNoDown(s, s.room, true));
 }
 
-// "Add starter downlights" from the zero row: the rule's count, or the count she set here.
-export function addStarterDownlights(s) {
-  return starterDownlights(withNoDown(s, s.room, false));
+// The downlight row's count (− / + or typed), starter or picked. 0 is the same as Remove.
+// Any other count makes the downlights her pick (adoptStarters) and is remembered for this
+// room, so a model picked later (S.pickDownlight), Undo, a room switch and the link keep it.
+export function setDownCount(s, n, furniture = furnitureFor(s.room, s.size)) {
+  if (!Number.isFinite(n)) return s;
+  n = Math.min(MAX_COUNT, Math.round(n));
+  if (n < 1) return removeDownlights(s);
+  const st = adoptStarters({ ...s, starterCounts: { ...s.starterCounts, [s.room]: n } });
+  return st.fixtures.filter((f) => f.layer === 'down').length === n ? st : setLayerTotal(st, 'down', n, furniture);
 }
 
-// The starter row's count (− / + or typed): 1 to MAX_COUNT, remembered for this room so a
-// picked model, Remove, Undo, a room switch and the share link keep it.
-export function setStarterCount(s, n) {
-  if (s.pd || !Number.isFinite(n)) return s;
-  n = clamp(Math.round(n), 1, MAX_COUNT);
-  return starterDownlights({ ...s, starterCounts: { ...s.starterCounts, [s.room]: n } });
+// She touched the starter row (− / + or a typed count): the starters become her pick, as they
+// are (same model, same places), so they go on the quote. Untouched starters never do.
+export function adoptStarters(s) {
+  const down = s.fixtures.find((f) => f.layer === 'down');
+  if (s.pd || !down) return s;
+  const fixtures = s.fixtures.map((f) => {
+    if (f.layer !== 'down' || f.why !== 'starter') return f;
+    const { why, ...rest } = f;
+    return rest;
+  });
+  return clearNoDown({ ...s, fixtures, downModel: down.handle, pd: true, edited: true });
 }
 
 // The customer picks a downlight model: it replaces the downlights in the room (pd: true). If
-// she set the starter count in this room and had not picked a model yet, her count is kept,
-// laid out for the new model; `kept` is that count (else null).
+// she set the downlight count in this room (setDownCount), or is swapping one picked model for
+// another, the count she sees is kept, laid out for the new model; `kept` is that count (else
+// null: a first pick over starters uses the new model's own count).
 export function pickDownlight(s, handle) {
   const r = restyleDownlights(s, handle);
   if (r.state === s) return { state: s, notices: r.notices, kept: null };
-  const n = s.pd ? null : starterCountFor(s);
+  const shown = s.pd ? s.fixtures.filter((f) => f.layer === 'down').length : 0;
+  const n = shown ? Math.min(MAX_COUNT, shown) : starterCountFor(s);
   // Picking a model at zero downlights lights the room again.
   let state = clearNoDown({ ...r.state, pd: true });
   if (n && n !== state.fixtures.filter((f) => f.layer === 'down').length) state = setLayerTotal(state, 'down', n);

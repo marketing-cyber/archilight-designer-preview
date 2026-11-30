@@ -376,7 +376,30 @@ export function lightSummary(s, room = ROOMS[s.room]) {
       : l.even ? 'Even light' : 'Some darker patches';
   // Too dim or too bright still says when the light is uneven (U0 under 0.4).
   const patches = (bright || dim) && !l.even && !l.none ? 'Some darker patches' : '';
-  return { lux: roundLux(l.lux), target, std, reference, even: l.even, none: l.none, bright, dim, status, patches, ok: l.even && !bright && !dim };
+  return { ratio: target > 0 ? l.lux / target : null, lux: roundLux(l.lux), target, std, reference, even: l.even, none: l.none, bright, dim, status, patches, ok: l.even && !bright && !dim };
+}
+
+// The "In this room" light card in plain words, from lightSummary. Three bands on one scale,
+// split where lightSummary's dim and bright flags split (DIM and BRIGHT): Too dim, Just right,
+// Brighter than needed. `marker` is where the sun sits on the scale, 0 to 100 (each band a
+// third; past 2 x BRIGHT it stays near the right end). Null `marker`: no target, no scale.
+export function lightCard(sum, room) {
+  if (!sum) return null;
+  const band = sum.dim ? 'dim' : sum.bright ? 'bright' : sum.target == null ? null : 'ok';
+  const headline = band === 'dim' ? 'Too dim' : band === 'bright' ? 'Brighter than needed'
+    : band === 'ok' ? `Just right${room?.name ? ` for ${room.name}` : ''}` : 'Estimated light level';
+  const r = sum.ratio;
+  const third = 100 / 3;
+  const marker = r == null || !Number.isFinite(r) ? null
+    : r < DIM ? third * Math.max(0, r) / DIM
+      : r <= BRIGHT ? third + third * (r - DIM) / (BRIGHT - DIM)
+        : Math.min(97, 2 * third + third * (r - BRIGHT) / BRIGHT);
+  const evenness = sum.none ? 'No light to assess' : sum.even ? 'Even light' : 'Patchy light';
+  const advice = band === 'dim' ? (sum.none ? 'Pick lights from the search above.' : 'Try more lights or a brighter model.')
+    : band === 'bright' ? 'Try fewer lights or a wider beam.' : '';
+  // "90 lx · recommended 80 lx", "90 lx · target 80 lx · minimum 40 lx"
+  const ref = sum.reference ? ` · ${sum.reference.charAt(0).toLowerCase()}${sum.reference.slice(1)}` : '';
+  return { band, headline, marker, evenness, advice, numbers: `${sum.lux} lx${ref}` };
 }
 
 // One short line for the customer, e.g. "About 85 lx, even light (recommended 80 lx for a living room)".
