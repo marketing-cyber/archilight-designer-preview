@@ -1,0 +1,1125 @@
+// Plan a KC M7 track system in a 3D room: pick a room, add tracks on the ceiling or a wall, put
+// lights on them, and see what is in the room. The layout is js/m7/layout.js (millimetres).
+import { ROOMS } from './rooms.js';
+import * as C from './catalog.js';
+import * as T from './tracks.js';
+import { trackRows, partRows, quoteText, issueWhere } from './inroom.js';
+import { wallFeatures, furnitureFor } from './furniture.js';
+import { DISTRIBUTOR, ENQUIRY_URL } from './schedule.js';
+import { encodeState, decodeState } from './state.js';
+import { removeLight, removeTrack, surfaceSize } from './m7/layout.js';
+import { check } from './m7/rules.js';
+import { variantByCode } from './m7/catalog.js';
+import { photoFor, moodFor } from './m7/photos.js';
+import { MOUNT_CARDS, SHAPE_CARDS, mountDrawing, shapeDrawing } from './m7/drawings.js';
+import { icon, iconButton, roomPicture, ROOM_WORDS } from './m7/icons.js';
+import { infoButton, initPopovers } from './m7/popover.js';
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const HISTORY = 40;
+const MAX_LIGHTS = 60;
+const narrow = () => window.matchMedia('(max-width: 760px)').matches;
+
+const app = {
+  state: null, selected: null, notices: [], dayPref: true, day: false, windowed: true, dayHinted: false, lightsOn: true, inCeiling: false,
+  query: '', filter: 'all', page: 0,
+  view3d: null, view3dFailed: false, history: [],
+  add: { surface: 'ceiling', type: 'M7A', finish: T.DEFAULT_TRACK_FINISH, msg: null },
+  moveFrame: 0, toastTimer: 0, dragStart: null, focus: null,
+  copyMsg: '', copyOk: false, copyText: '', formBlocked: false,
+  hint: null, live: null, colours: false, card: null, suppressClick: false, closeHinted: false,
+  // The panel: Add or List tab; the Add tab's category (null: Tracks while the room has none, else Spot).
+  tab: 'add', cat: null, roomOpen: false, viewMode: 'room', resultsKey: '',
+};
+
+function exists(ref) {
+  if (!ref) return false;
+  const L = app.state;
+  return ref.type === 'light' ? L.lights.some((l) => l.id === ref.id) : L.tracks.some((t) => t.id === ref.id);
+}
+
+// Every change goes through here; `prev` is what Undo returns to.
+function commit(next, notices = [], { record = true, prev = app.state, hint = null } = {}) {
+  if (record && prev && prev !== next) {
+    app.history.push(prev);
+    if (app.history.length > HISTORY) app.history.shift();
+  }
+  const firstLight = prev && !prev.lights.length && next.lights.length;
+  // The first track in the room: the Add tab moves on to the lights; no tracks left: back to Tracks.
+  if (prev && !prev.tracks.length && next.tracks.length && (!app.cat || app.cat === 'tracks')) app.cat = 'spot';
+  if (prev && prev.tracks.length && !next.tracks.length) app.cat = null;
+  app.state = next;
+  app.notices = notices;
+  app.hint = hint;
+  // Daylight hides the light pools: say once how to see them.
+  if (firstLight && app.day && !app.dayHinted) {
+    app.dayHinted = true;
+    app.hint = { text: `${hint?.text ? `${hint.text} ` : ''}${DAY_HINT}` };
+  }
+  if (!exists(app.selected)) app.selected = null;
+  try { history.replaceState(null, '', `#p=${encodeState(next)}`); } catch { /* some frames block history */ }
+  render();
+}
+
+function undo() {
+  const prev = app.history.pop();
+  if (!prev) return;
+  commit(prev, [], { record: false });
+  toast('Undone.');
+}
+
+// The track a tapped light goes on: the selected one (or the selected light's), else a new one.
+function targetTrack() {
+  const L = app.state, ref = app.selected;
+  if (ref?.type === 'track') return ref.id;
+  if (ref?.type === 'light') return L.lights.find((l) => l.id === ref.id)?.track;
+  return null;
+}
+
+// ---- Placing a light from the search ---------------------------------------------------------------
+
+function place(entry, code = entry?.code) {
+  if (!entry) return undefined;
+  if (code && app.state.lights.length >= MAX_LIGHTS) return toast(`Up to ${MAX_LIGHTS} lights here.`);
+  const r = T.placeLight(app.state, targetTrack(), code, entry.name);
+  if (!r.id) return toast(r.message);
+  app.selected = { type: 'light', id: r.id };
+  app.focus = r.layout.lights.find((l) => l.id === r.id)?.track ?? null;
+  app.focusZoom = true;
+  commit(r.layout);
+  return toast(r.message);
+}
+
+// ---- Tracks ------------------------------------------------------------------------------------------
+
+const DAY_HINT = 'Turn Daylight off to see your lights in the evening.';
+
+// A tap on a shape card adds it (2 m sides), with the chosen fitting and colour.
+function addTrack(shape = 'straight') {
+  const a = app.add;
+  const r = T.addReady(app.state, shape, { surface: a.surface, type: a.type, finish: a.finish });
+  if (!r.ids.length) { app.hint = { text: r.notice, bad: true }; renderHint(); return toast(r.notice, { see: false }); }
+  const id = r.ids[0];
+  app.selected = { type: 'track', id };
+  app.focus = id;
+  app.focusZoom = true;
+  const name = SHAPE_CARDS.find((c) => c.shape === shape)?.name || 'Track';
+  const how = shape === 'straight' ? 'Drag a round end to change its length.' : 'Drag it to move it as a whole.';
+  commit(r.layout, [], { hint: { text: `${shape === 'straight' ? 'Track' : name} added.${r.notice ? ` ${r.notice}` : ''} ${how}` } });
+  return toast(`${shape === 'straight' ? 'Track' : name} added.`);
+}
+
+function removeSelected() {
+  const ref = app.selected;
+  if (!ref) return;
+  app.selected = null;
+  if (ref.type === 'track') { commit(removeTrack(app.state, ref.id)); toast('Track and its lights removed. Undo brings them back.'); }
+  else if (ref.type === 'light') commit(removeLight(app.state, ref.id));
+}
+
+// − / + on a light row: one fewer (the last one) or one more of the same kind on that track.
+function stepRow(key, delta) {
+  const row = trackRows(app.state).flatMap((t) => t.lights).find((x) => x.key === key);
+  if (!row) return undefined;
+  if (delta > 0 && app.state.lights.length >= MAX_LIGHTS) return toast(`Up to ${MAX_LIGHTS} lights here.`);
+  if (delta > 0) { app.focus = row.track; app.focusZoom = true; }
+  return commit(T.stepLights(app.state, row, delta).layout);
+}
+
+function removeRow(key) {
+  const row = trackRows(app.state).flatMap((t) => t.lights).find((x) => x.key === key);
+  if (!row) return undefined;
+  const gone = new Set(row.ids);
+  return commit({ ...app.state, lights: app.state.lights.filter((l) => !gone.has(l.id)) });
+}
+
+// ---- Rendering -------------------------------------------------------------------------------------
+
+function render() { keepFocus(() => { renderSpace(); renderShop(); }); renderStage(); }
+
+// Rendering replaces controls: give focus back to the same control, found by its data-* identity.
+const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id'];
+function keepFocus(fn) {
+  const el = document.activeElement;
+  const scope = el && el !== document.body && el.closest('#shop, #stage-editor, #stage-tools, #room-sheet');
+  const keys = scope && FOCUS_KEYS.filter((k) => el.dataset[k] !== undefined);
+  const inList = Boolean(el?.closest?.('#shop-list'));
+  fn();
+  if (!keys?.length || document.activeElement === el && el.isConnected) return;
+  const sel = `${el.tagName.toLowerCase()}${el.name ? `[name="${CSS.escape(el.name)}"]` : ''}${keys.map((k) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(el.dataset[k])}"]`).join('')}`;
+  (document.getElementById(scope.id).querySelector(sel) || (inList ? $('#chosen-heading') : null))?.focus();
+}
+
+const popText = (...lines) => lines.filter(Boolean).map((x) => `<span class="pop-line">${x}</span>`).join('');
+const options = (list, value) => list.map(([k, label]) => `<option value="${esc(k)}"${k === value ? ' selected' : ''}>${esc(label)}</option>`).join('');
+const cm = (mm) => Math.round(mm / 10);
+const code = (c) => (c ? ` <small class="code">${esc(c)}</small>` : '');
+
+const ROOM_STEP = { length: 0.5, width: 0.5, height: 0.1 };
+const dimStepper = (field, short, label, min, max, value) => `<div class="dim-step" role="group" aria-label="${label} in metres">
+    <span class="dim-letter" aria-hidden="true" title="${label}">${short}</span>
+    <button type="button" class="step-button" data-room-step="${field}" data-delta="-1" aria-label="${label} shorter" title="${label} shorter" data-tip>${icon('minus')}</button>
+    <input type="number" inputmode="decimal" step="0.1" min="${min}" max="${max}" name="room-${field}" data-field="${field}" value="${value}" aria-label="${label} (m)">
+    <button type="button" class="step-button" data-room-step="${field}" data-delta="1" aria-label="${label} longer" title="${label} longer" data-tip>${icon('plus')}</button>
+  </div>`;
+
+function renderSpace() {
+  const L = app.state, r = L.room;
+  if (!$('#room-grid')) {
+    $('#space').innerHTML = `
+      <div class="room-grid" id="room-grid" role="group" aria-label="Sample rooms">${Object.entries(ROOMS).map(([k, x]) => `<button type="button" class="room-tile" data-room="${k}" aria-pressed="false" aria-label="${esc(x.label)}" title="${esc(x.label)}"><img src="${roomPicture(k)}" alt="" width="240" height="160" decoding="async"><span aria-hidden="true">${esc(ROOM_WORDS[k] || x.label)}</span></button>`).join('')}</div>
+      <div class="room-size-row"><details class="size-chip" id="room-details"><summary aria-label="Room size and surfaces">${icon('size')}<span id="room-size"></span>${icon('down', '', 'chev')}</summary><div id="room-fields"></div></details>${infoButton('room-info', 'About the room', popText('Pick the sample room closest to yours, then set its size.', 'Pictures show each room. Windows and doors are as drawn.', 'Recessed track needs a plasterboard ceiling.'))}</div>`;
+  }
+  for (const b of $('#room-grid').querySelectorAll('[data-room]')) b.setAttribute('aria-pressed', String(b.dataset.room === r.key));
+  const m = (mm) => (mm / 1000).toFixed(2).replace(/\.?0+$/, '');
+  $('#room-size').textContent = `${m(r.length)} × ${m(r.width)} × ${m(r.height)} m`;
+  $('#room-fields').innerHTML = `
+    <div class="dim-steps">
+      ${dimStepper('length', 'L', 'Length', 1, 30, m(r.length))}
+      ${dimStepper('width', 'W', 'Width', 1, 30, m(r.width))}
+      ${dimStepper('height', 'H', 'Height', 2.2, 6, m(r.height))}
+    </div>
+    <div class="dims two">
+      <label>Ceiling<select name="room-ceiling" data-field="ceiling">${options(T.CEILINGS, r.ceiling)}</select></label>
+      <label>Walls<select name="room-walls" data-field="walls">${options(T.WALLS, r.walls)}</select></label>
+    </div>`;
+}
+
+// Typed or stepped room size: tracks that no longer fit are shortened, and the hint says so.
+function setSize(field, value) {
+  const L = app.state;
+  if (!Number.isFinite(value)) return render();
+  const next = T.setRoomSize(L, { [field]: value });
+  const fitted = T.fittedNotice(L, next);
+  commit(next, [], { hint: fitted ? { text: fitted } : null });
+  if (fitted) toast(fitted, { see: false });
+  return undefined;
+}
+
+// Step 2: the tracks in the room, the selected one's settings, and "Add a track".
+const trackNo = (L, id) => `Track ${L.tracks.findIndex((t) => t.id === id) + 1}`;
+const FINISH_WORD = { F09: 'Black', F04: 'White' };
+const finishDot = (c, name = FINISH_WORD[c] || c) => `<span class="swatch dot" style="background:${C.swatch(c)}" role="img" aria-label="${esc(name)}" title="${esc(name)}"></span>`;
+const MOUNT_INFO = () => popText(...MOUNT_CARDS.map((c) => `<b>${esc(c.name)}</b>: ${esc(c.line.toLowerCase())}.`));
+
+function trackEditor(t) {
+  const L = app.state;
+  const fields = T.placeFields(L, t.id).filter((f) => f.key !== 'length');
+  const issues = check(L).filter((i) => i.where.track === t.id && !i.where.light);
+  const m = t.lengthMm / 1000;
+  const lim = T.lengthLimit(L, t.id);
+  return `<div class="editor track-editor" role="group" aria-label="${esc(`Selected: ${T.trackName(t)}`)}">
+    <p class="editor-name"><span class="track-no" aria-hidden="true">${L.tracks.findIndex((x) => x.id === t.id) + 1}</span>${esc(trackNo(L, t.id))} ${finishDot(t.finish)}</p>
+    ${mountCards(t.type, `data-track="${t.id}" data-mount`, 'Fitting', 'edit-mount')}
+    <div class="length-step" role="group" aria-label="Length">
+      ${icon('size', 'Length')}
+      <button type="button" class="step-button" data-track="${t.id}" data-length="${m - 1}" aria-label="One metre shorter" title="One metre shorter" data-tip${m <= 1 ? ' disabled' : ''}>${icon('minus')}</button>
+      <output aria-live="polite">${m} m</output>
+      <button type="button" class="step-button" data-track="${t.id}" data-length="${m + 1}" aria-label="One metre longer" title="${esc(lim.full ? lim.why : 'One metre longer')}" data-tip${lim.full ? ' disabled' : ''}>${icon('plus')}</button>
+    </div>
+    ${t.type === 'M7H' ? `<div class="dims two"><label title="How far it hangs down from the ceiling">Drop (cm)<input type="number" inputmode="numeric" step="1" min="0" name="track-drop" data-track="${t.id}" data-place="drop" value="${cm(t.dropMm)}"></label></div>` : ''}
+    ${exact('exact-track', `<label>Where<select name="track-surface" data-track="${t.id}" data-field="track-surface">${options(Object.entries(T.SURFACE_NAMES), t.surface)}</select></label><div class="dims two">${fields.map((f) => `<label>${esc(f.label)} (cm)<input type="number" inputmode="numeric" step="1" name="track-${f.key}" data-track="${t.id}" data-place="${f.key}" value="${cm(f.mm)}"></label>`).join('')}</div>`)}
+    ${issues.map((i) => `<p class="warning ${i.severity}">${esc(i.message)}</p>`).join('')}
+    <div class="actions">${L.lights.filter((l) => l.track === t.id).length > 1 ? `<button type="button" class="with-icon" data-track="${t.id}" data-action="space-evenly" title="Space the lights evenly">${icon('even')}<span>Space evenly</span></button>` : ''}<button type="button" data-action="deselect">Done</button></div>
+  </div>`;
+}
+
+// "Exact position": typed numbers and the surface choice, closed until opened (the keyboard path).
+const exact = (id, html) => `<details class="exact" id="${id}"${app.exact?.[id] ? ' open' : ''}><summary>Exact position</summary>${html}</details>`;
+
+// Picture cards: how a track is fitted (one is chosen, with a tick); the lines behind (i).
+function mountCards(chosen, attrs, label, id) {
+  return `<div class="pick-label"><span id="${id}">${esc(label)}</span>${infoButton(`${id}-info`, 'About the fittings', MOUNT_INFO())}</div>
+    <div class="pick-cards" role="group" aria-labelledby="${id}">${MOUNT_CARDS.map((c) => {
+      const on = c.type === chosen;
+      return `<button type="button" class="pick-card${on ? ' is-chosen' : ''}" ${attrs}="${c.type}" aria-pressed="${on}" title="${esc(c.line)}">${on ? `<span class="result-marker">${icon('check')}</span>` : ''}${mountDrawing(c.type)}<span class="pick-name">${esc(c.name)}</span></button>`;
+    }).join('')}</div>`;
+}
+
+// One track as a small picture: how it is fitted, its length, its colour.
+const trackChip = (t, sel) => `<button type="button" class="track-chip" data-track="${t.id}" data-action="select-track" aria-pressed="${sel}" aria-label="${esc(`${trackNo(app.state, t.id)}: ${T.trackName(t)}`)}" title="${esc(`${trackNo(app.state, t.id)}: ${T.trackName(t)}`)}"><span class="track-no" aria-hidden="true">${app.state.tracks.findIndex((x) => x.id === t.id) + 1}</span>${mountDrawing(t.type, '')}<span class="track-len">${t.lengthMm / 1000} m</span>${finishDot(t.finish)}${icon('edit', '', 'edit-cue')}</button>`;
+
+const ICON = { prev: icon('prev'), next: icon('next'), check: icon('check') };
+// Simple drawings per light type: only if a catalogue photo is missing (js/m7/photos.js).
+const TYPE_ICON = {
+  spot: '<path d="M30 14h4v8h-4zM24 22h16l-3 22H27z"/><path d="M27 44h10" />',
+  linear: '<path d="M8 28h48v8H8z"/><path d="M12 36h40"/>',
+  pendant: '<path d="M32 6v30"/><path d="M24 36h16v14H24z"/>',
+  wallwasher: '<path d="M30 14h4v8h-4zM22 22h20l-4 14H26z"/><path d="M14 46l10-10M50 46 40 36"/>',
+  other: '<circle cx="32" cy="34" r="12"/><path d="M32 14v8"/>',
+};
+const typeIcon = (type) => `<svg class="type-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${TYPE_ICON[type] || TYPE_ICON.other}</svg>`;
+// The catalogue photo of a model (in that finish when the catalogue shows it), else the drawing.
+const pic = (model, finish, type) => {
+  const url = photoFor(model, finish);
+  return url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">` : typeIcon(type);
+};
+
+const wattRange = (w) => (w.length > 1 ? `${Math.min(...w)}–${Math.max(...w)} W` : `${w[0]} W`);
+
+// A light card: photo, name and watts. Type, codes, beam and colour temperature are behind (i).
+function resultCard(e, inRoom) {
+  const v = e.variant || e.family.variants[0];
+  const beams = [...new Set(e.family.variants.map((x) => x.beamDeg).filter(Boolean))];
+  const ccts = v.cct?.length ? `${Math.min(...v.cct)}–${Math.max(...v.cct)} K` : '';
+  const facts = popText(
+    `<b>${esc(e.name)}</b> · ${esc(C.TYPES[e.type])}`,
+    `${wattRange(e.watts)}${beams.length ? ` · beam ${beams.join(', ')}°` : ''}${ccts ? ` · ${ccts}` : ''}`,
+    `Model ${esc(e.model)} · order code ${esc(e.code || 'to be confirmed by Archilight')}`,
+    e.finishes?.length ? `Colours: ${esc(e.finishes.map((x) => x.name).join(', '))}` : '',
+    e.code ? 'Drag it into the room, or tap to add it.' : 'Cannot be added until its order code is confirmed.');
+  return `<div class="result-wrap"><button type="button" class="result${inRoom ? ' is-in-room' : ''}${e.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(e.code || '')}"${e.code ? ` data-drag-code="${esc(e.code)}" data-drag-name="${esc(e.name)}"` : ''} aria-label="${esc(`${e.name}, ${C.TYPES[e.type]}, ${wattRange(e.watts)}${inRoom ? ', in the room' : ''}${e.code ? '' : ', order code to be confirmed'}`)}">
+      ${inRoom ? `<span class="result-marker">${ICON.check}</span>` : ''}
+      <span class="result-photo">${pic(e.model, null, e.type)}</span>
+      <span class="result-text"><span class="result-name">${esc(e.name)}</span><small>${wattRange(e.watts)}</small></span>
+    </button>${infoButton(`light-${e.id}`, `About ${e.name}`, facts, { cls: 'result-info' })}</div>`;
+}
+
+// The Add tab's categories: tracks first (an empty room needs one), then the light types.
+const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear', 'Linear', 'linear'], ['pendant', 'Pendant', 'pendant'], ['wallwasher', 'Wall wash', 'wallwasher'], ['other', 'Other', 'other']];
+const catNow = () => (app.query.trim() ? null : app.cat || (app.state.tracks.length ? 'spot' : 'tracks'));
+const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceiling-wall': '2 + 2 m' };
+const shapeHit = (c, q) => C.norm(q).split(' ').filter(Boolean).every((w) => C.norm(`${c.name} ${c.label} track tracks`).split(' ').some((t) => t.startsWith(w)));
+
+// A track card: the shape drawing and its name. Drag it into the room, or tap to add it.
+function shapeCard(c) {
+  const name = c.shape === 'straight' ? 'Straight track' : `${c.name} track`;
+  const info = popText(`<b>${esc(name)}</b>`, esc(`${c.label}.`),
+    c.shape === 'straight' ? 'Drop it on the ceiling or a wall. Drag a round end to change its length.' : 'It starts on the ceiling.',
+    'New tracks are black, on the ceiling surface. Pick it in the room to change its fitting or colour.',
+    'Tracks come in 1, 2 and 3 m pieces and cannot be cut.');
+  return `<div class="result-wrap"><button type="button" class="result track-card" data-add-shape="${c.shape}" data-drag-shape="${c.shape}" data-drag-name="${esc(name)}" aria-label="${esc(`Add a ${name.toLowerCase()}`)}">
+      <span class="result-photo">${shapeDrawing(c.shape)}</span>
+      <span class="result-text"><span class="result-name">${esc(c.shape === 'straight' ? 'Straight' : c.name)}</span><small>${SHAPE_SIZE[c.shape] || ''}</small></span>
+    </button>${infoButton(`shape-${c.shape}`, `About the ${name.toLowerCase()}`, info, { cls: 'result-info' })}</div>`;
+}
+
+function renderResults() {
+  const q = app.query.trim(), cat = catNow();
+  const shapes = cat === 'tracks' ? SHAPE_CARDS : q ? SHAPE_CARDS.filter((c) => shapeHit(c, q)) : [];
+  const lights = cat === 'tracks' ? [] : C.search(app.query, cat || 'all');
+  const inRoom = C.inRoomIds(app.state);
+  const key = `${q}|${cat}|${[...inRoom].join(',')}`;
+  const n = shapes.length + lights.length;
+  $('#search-status').textContent = q ? (n ? `${n} match${n === 1 ? '' : 'es'}.` : 'No match.') : '';
+  if (key === app.resultsKey && $('#results').childElementCount) return;
+  app.resultsKey = key;
+  const box = $('#results');
+  if (!n) {
+    box.innerHTML = `<p class="muted empty-results">No match for “${esc(app.query)}”. <button type="button" class="link" data-action="clear-search">Show all</button></p>`;
+    return;
+  }
+  box.innerHTML = `<div class="card-grid">${shapes.map(shapeCard).join('')}${lights.map((e) => resultCard(e, inRoom.has(e.id))).join('')}</div>`;
+}
+
+// The selected light, over the room: its name, codes, and its track.
+function editorHtml() {
+  const L = app.state, ref = app.selected;
+  if (ref?.type === 'track') {
+    const t = L.tracks.find((x) => x.id === ref.id);
+    return t ? trackEditor(t) : '';
+  }
+  if (ref?.type === 'light') {
+    const l = L.lights.find((x) => x.id === ref.id);
+    const found = l && variantByCode(l.code);
+    if (!found) return '';
+    const t = L.tracks.find((x) => x.id === l.track);
+    const v = found.variant;
+    const facts = [C.TYPES[found.family.type], `${v.watts} W`, v.beamDeg ? `Beam ${v.beamDeg}°` : null, v.finishes.find((f) => f.code === l.finish)?.name].filter(Boolean);
+    const models = found.family.variants;
+    const modelLabel = (x) => [x.model, `${x.watts} W`, found.family.type === 'linear' ? `${x.lengthMm / 10} cm long` : null,
+      found.family.type === 'pendant' && x.bodySize ? `${x.bodySize.h / 10} cm body` : null, x.beamDeg ? `${x.beamDeg}°` : null].filter(Boolean).join(' · ');
+    const aimable = T.isAdjustable(l) && t.surface === 'ceiling';
+    const mood = moodFor(found.family.id);
+    return `<div class="editor product-card">${mood ? `<img class="mood" src="${esc(mood)}" alt="${esc(`${found.family.name} in a room, from the Archilight catalogue`)}" decoding="async">` : ''}<span class="result-photo">${pic(v.model, l.finish, found.family.type)}</span><div>
+      <p class="editor-name">${esc(found.family.name)}${code(v.model)}</p>
+      <p class="facts">${facts.map(esc).join(' · ')}</p>
+      <div class="editor-fields">
+        ${models.length > 1 ? `<label>Model<select name="light-model" data-light="${l.id}">${models.map((x) => `<option value="${esc(x.code || '')}"${x.code === l.code ? ' selected' : ''}${x.code ? '' : ' disabled'}>${esc(modelLabel(x))}${x.code ? '' : ' (code to be confirmed)'}</option>`).join('')}</select></label>` : ''}
+        ${aimable ? `<label>Aim<select name="light-aim" data-light="${l.id}">${options(T.AIMS, l.aim)}</select></label>` : ''}
+        ${aimable && l.aim === 'wall' ? `<label>Tilt <output>${l.tiltDeg}°</output><input type="range" name="light-tilt" data-light="${l.id}" min="5" max="90" step="5" value="${l.tiltDeg}"></label>` : ''}
+      </div>
+      <p class="muted small" title="${esc(`On the ${T.trackName(t).toLowerCase()}`)}">${esc(trackNo(L, t.id))} · order code ${esc(v.code || 'to be confirmed')}</p>
+      <div class="actions"><button type="button" data-action="deselect">Done</button></div>
+    </div></div>`;
+  }
+  return '';
+}
+
+function renderEditor() {
+  // Keep "Exact position" open across redraws (each change to a field redraws the editor).
+  const ex = $('#exact-track');
+  if (ex) app.exact = { ...app.exact, 'exact-track': ex.open };
+  const html = editorHtml();
+  const el = $('#stage-editor');
+  el.innerHTML = html;
+  el.hidden = !html;
+  renderTools();
+  renderHint();
+}
+
+// ---- The toolbar by the picked track or light, and the hint line --------------------------------
+
+const TOOL_ICON = {
+  turn: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>',
+  colour: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>',
+  remove: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+};
+const tool = (key, label, extra = '') => `<button type="button" class="tool" data-tool="${key}"${extra}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${TOOL_ICON[key]}</svg><span>${label}</span></button>`;
+
+function toolsHtml() {
+  const L = app.state, ref = app.selected;
+  if (ref?.type === 'track') {
+    const t = L.tracks.find((x) => x.id === ref.id);
+    if (!t) return '';
+    const sw = [['F04', 'White'], ['F09', 'Black']].map(([c, n]) => `<button type="button" class="swatch" data-finish="${c}" data-track="${t.id}" aria-pressed="${t.finish === c}" title="${n}" aria-label="${n}" style="background:${C.swatch(c)}"></button>`).join('');
+    return { label: T.trackName(t), html: `${tool('turn', 'Turn')}${tool('copy', 'Copy')}${tool('colour', 'Colour', ` aria-expanded="${app.colours}"`)}${tool('remove', 'Remove')}`, sw };
+  }
+  if (ref?.type === 'light') {
+    const l = L.lights.find((x) => x.id === ref.id);
+    const found = l && variantByCode(l.code);
+    if (!found) return '';
+    const fs = found.variant.finishes;
+    const sw = fs.map((f) => `<button type="button" class="swatch" data-light-finish="${f.code}" data-light="${l.id}" aria-pressed="${l.finish === f.code}" title="${esc(f.name)}" aria-label="${esc(f.name)}" style="background:${C.swatch(f.code)}"></button>`).join('');
+    return { label: found.family.name, html: `${tool('copy', 'Copy')}${fs.length > 1 ? tool('colour', 'Colour', ` aria-expanded="${app.colours}"`) : ''}${tool('remove', 'Remove')}`, sw };
+  }
+  return '';
+}
+
+function renderTools() {
+  const el = $('#stage-tools');
+  const t = toolsHtml();
+  el.hidden = !t;
+  el.classList.toggle('is-static', app.view3dFailed);
+  if (!t) { el.innerHTML = ''; return; }
+  el.setAttribute('aria-label', t.label);
+  el.innerHTML = `<div class="tools-row">${t.html}</div>${app.colours ? `<div class="tool-swatches" role="group" aria-label="Colour">${t.sw}</div>` : ''}`;
+  placeTools();
+}
+
+// Each frame: keep the toolbar just above the picked thing (below it near the top), inside the view,
+// never over it. It steps aside while something is dragged or the view is turned, panned or zoomed,
+// and comes back, re-placed, once the view stops.
+function placeTools() {
+  const el = $('#stage-tools');
+  if (!el || el.hidden || app.view3dFailed || !app.view3d) return;
+  const busy = Boolean(app.dragStart || app.card?.active || app.view3d.moving);
+  el.classList.toggle('is-busy', busy);
+  const s = app.view3d.screenBox(app.selected);
+  const box = $('.stage-view').getBoundingClientRect();
+  if (!s) return;
+  const w = el.offsetWidth, h = el.offsetHeight, gap = 14;
+  const x0 = s.x0 - box.left, x1 = s.x1 - box.left, y0 = s.y0 - box.top, y1 = s.y1 - box.top;
+  let left = (x0 + x1) / 2 - w / 2, top;
+  if (y0 - h - gap >= 8) top = y0 - h - gap;                       // above it
+  else if (y1 + gap + h <= box.height - 8) top = y1 + gap;          // below it
+  else if (x1 + gap + w <= box.width - 8 || x0 - gap - w >= 8) {    // beside it
+    top = (y0 + y1) / 2 - h / 2;
+    left = x1 + gap + w <= box.width - 8 ? x1 + gap : x0 - gap - w;
+  } else top = (y0 + y1) / 2 > box.height / 2 ? 8 : box.height - h - 8; // no room: the edge further from it
+  left = Math.min(Math.max(8, left), box.width - w - 8);
+  top = Math.min(Math.max(8, top), box.height - h - 8);
+  el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+}
+
+function hintNow() {
+  if (app.live) return app.live;
+  if (app.hint) return app.hint;
+  const ref = app.selected;
+  if (ref?.type === 'track') return { text: 'Drag to move it, or onto a wall. Drag a round end to resize.' };
+  if (ref?.type === 'light') return { text: 'Drag the light along its track.' };
+  return { text: '' }; // nothing picked: the Add tab says what to do
+}
+
+function renderHint() {
+  const h = hintNow(), el = $('#hint');
+  if (el.textContent !== h.text) el.textContent = h.text;
+  el.classList.toggle('is-bad', Boolean(h.bad));
+  el.classList.toggle('is-empty', !h.text);
+}
+
+function onTool(name) {
+  const ref = app.selected;
+  if (!ref) return undefined;
+  if (name === 'colour') { app.colours = !app.colours; return keepFocus(renderTools); }
+  if (name === 'remove') return removeSelected();
+  if (name === 'copy') {
+    if (ref.type === 'light' && app.state.lights.length >= MAX_LIGHTS) return toast(`Up to ${MAX_LIGHTS} lights here.`);
+    const r = T.copyItem(app.state, ref);
+    if (!r.id) return undefined;
+    app.selected = { type: ref.type, id: r.id };
+    return commit(r.layout, [], { hint: { text: ref.type === 'track' ? 'Copied. Drag the copy where you want it.' : 'Copied onto the same track.' } });
+  }
+  if (name === 'turn' && ref.type === 'track') {
+    const r = T.turn(app.state, ref.id);
+    if (r.layout === app.state) { app.hint = { text: r.notice, bad: true }; return renderHint(); }
+    return commit(r.layout, [], { hint: r.notice ? { text: r.notice } : null });
+  }
+  return undefined;
+}
+
+const cards = new WeakMap();
+function card(L = app.state) {
+  if (!cards.has(L)) cards.set(L, T.lightCardFor(L));
+  return cards.get(L);
+}
+
+const BAND_WORD = { dim: 'Too dim', ok: 'Just right', bright: 'Too bright' };
+
+// The light level: a sun on a Too dim / Just right / Too bright bar and one word; the numbers and
+// the reasons are behind (i).
+function lightSummaryHtml() {
+  const c = card();
+  if (!c) return '<div class="light-summary"><p class="light-summary-none">Estimate unavailable</p></div>';
+  const word = BAND_WORD[c.band] || 'Light level';
+  const lit = app.state.lights.length;
+  const even = !lit ? '' : c.evenness === 'Even light' ? icon('even_light', 'Even light', 'evenness') : icon('patchy', 'Patchy light', 'evenness');
+  const info = infoButton('light-level', 'About the light level', popText(
+    `<b>${esc(c.headline)}</b>. ${esc(c.evenness)}.`,
+    `${esc(c.numbers)} (estimate).`,
+    'Left of the bar: too dim. Middle: just right. Right: brighter than needed.',
+    c.advice ? esc(c.advice) : '',
+    c.assumes && lit ? esc(c.assumes) : ''));
+  return `<div class="light-summary light-band-${c.band || 'none'}">
+      <div class="light-summary-top">${icon('sun')}<p class="light-summary-headline"><span class="sr">Estimated light level: </span>${esc(word)}</p>${even}${info}</div>
+      ${c.marker == null ? '' : `<div class="light-scale" role="img" aria-label="${esc(`${c.headline}, on a scale from too dim through just right to too bright`)}">
+        <div class="light-scale-track"><span class="light-scale-marker" style="left:${c.marker.toFixed(1)}%" aria-hidden="true">${icon('sun')}</span></div>
+      </div>`}
+    </div>`;
+}
+
+function announceLight() {
+  const c = card();
+  const msg = c ? `Light level: ${c.headline}. ${c.evenness}.` : '';
+  const el = $('#light-status');
+  if (el && el.textContent !== msg) el.textContent = msg;
+}
+
+const stepper = (row) => `<span class="stepper"><button type="button" data-step="-1" data-row="${esc(row.key)}" aria-label="One fewer ${esc(row.name)}" title="One fewer" data-tip>${icon('minus')}</button><output aria-label="How many">${row.qty}</output><button type="button" data-step="1" data-row="${esc(row.key)}" aria-label="One more ${esc(row.name)}" title="One more" data-tip>${icon('plus')}</button></span>`;
+
+// A light row: photo, name (a tap opens its editor over the room), how many, its colour. With
+// several of one kind, small numbered buttons pick each one.
+function lightRow(row) {
+  const sel = app.selected?.type === 'light' ? app.selected.id : null;
+  const drop = row.drop
+    ? `<label class="drop" title="${row.drop.minCm} to ${row.drop.maxCm} cm of cable">Drop (cm)<input type="number" inputmode="numeric" step="1" min="${row.drop.minCm}" max="${row.drop.maxCm}" name="drop" data-row="${esc(row.key)}" value="${row.drop.cm}"></label>` : '';
+  const each = row.ids.length > 1 ? `<span class="edit-each">${row.ids.map((id, i) => `<button type="button" class="edit-light" data-pick="light" data-id="${esc(id)}" aria-label="${esc(`Edit ${row.name} ${i + 1} of ${row.ids.length}`)}" title="Edit this one" aria-pressed="${id === sel}">${i + 1}</button>`).join('')}</span>` : '';
+  return `<li class="row light-row">
+    <span class="row-pic" data-drag-code="${esc(row.orderCode)}" data-drag-finish="${esc(row.finishCode)}" data-drag-name="${esc(row.name)}" title="Drag into the room for one more">${pic(row.code, row.finishCode, row.type === 'Pendant' ? 'pendant' : row.type === 'Linear light' ? 'linear' : 'spot')}</span>
+    <div class="row-text">
+      <p class="row-name"><button type="button" class="name-button" data-pick="light" data-id="${esc(row.ids[0])}" aria-pressed="${row.ids.includes(sel)}" aria-label="${esc(`Edit ${row.name}, ${row.type}, ${row.watts} W, ${row.finish}`)}" title="${esc(`${row.type} · ${row.watts} W · ${row.code}`)}">${esc(row.name)}</button>${finishDot(row.finishCode, row.finish)}</p>
+      <p class="row-actions">${stepper(row)}${each}${iconButton('remove', `Remove ${row.name}`, `data-remove="${esc(row.key)}"`)}</p>
+      ${drop}
+    </div>
+  </li>`;
+}
+
+// The whole panel and the bars around the room.
+function renderShop() {
+  renderAdd();
+  renderList();
+  renderEditor();
+  renderBars();
+  announceLight();
+}
+
+// Add tab: a search, the category chips, one hint line and a grid of picture cards.
+function renderAdd() {
+  const L = app.state;
+  const focused = document.activeElement?.id === 'search';
+  if (!$('#search')) {
+    $('#shop-search').innerHTML = `
+      <label class="search">${icon('search')}<span class="sr">Search tracks and lights</span><input id="search" type="search" placeholder="What are you looking for?" autocomplete="off"></label>
+      <div class="cat-chips" role="group" aria-label="Category">${CATS.map(([k, label, ic]) => `<button type="button" class="cat-chip" data-cat="${k}" aria-pressed="false">${icon(ic)}<span>${label}</span></button>`).join('')}</div>
+      <p class="add-hint" id="add-hint"></p>
+      <div id="search-status" class="sr" role="status" aria-live="polite" aria-atomic="true"></div><div id="results"></div>
+      <div id="light-status" class="sr" role="status" aria-live="polite" aria-atomic="true"></div>`;
+  }
+  const cat = catNow();
+  for (const b of $('#shop-search').querySelectorAll('[data-cat]')) b.setAttribute('aria-pressed', String(b.dataset.cat === cat));
+  const hint = $('#add-hint');
+  if (cat === 'tracks') {
+    hint.innerHTML = `${icon('track')}<span>Drag a track into the room</span>`;
+    hint.title = 'Or tap it: a new 2 m track goes on the ceiling.';
+  } else {
+    const t = L.tracks.find((x) => x.id === targetTrack());
+    hint.innerHTML = `${icon('track')}<span>${t ? `Tap adds to ${esc(trackNo(L, t.id))}` : 'Drag a light into the room'}</span>`;
+    hint.title = t ? `A tap puts the light on the ${T.trackName(t).toLowerCase()}.` : 'Onto a track, the ceiling or a wall. A tap puts it on a new 2 m track on the ceiling.';
+  }
+  renderResults();
+  if (focused) $('#search').focus();
+}
+
+const itemCount = (L = app.state) => L.tracks.length + L.lights.length;
+
+// List tab: everything in the room (tracks with their lights), the checks, then the parts and the quote.
+function renderList() {
+  const L = app.state;
+  const rows = trackRows(L);
+  const issues = check(L);
+  const count = itemCount(L);
+  const nParts = L.tracks.length ? partRows(L).reduce((n, x) => n + x.qty, 0) : 0;
+  $('#notices').innerHTML = app.notices.map((n) => `<p class="notice">${esc(n)}</p>`).join('');
+  $('#shop-list').innerHTML = `
+    <div class="list-head"><h2 class="list-title" id="chosen-heading" tabindex="-1">In the room</h2>${L.tracks.length ? iconButton('remove', 'Remove all tracks and lights', 'data-action="clear-all"', 'remove-all') : ''}</div>
+    ${count ? lightSummaryHtml() : `<p class="empty-list">Nothing here yet.</p><button type="button" class="with-icon soft-button" data-tab="add">${icon('plus')}<span>Add a track</span></button>`}
+    ${issues.length ? `<div class="warnings" role="group" aria-label="Things to check"><div class="pick-label">${icon('warning')}<span>Check ${issues.length}</span>${infoButton('checks-info', 'About these checks', popText('Warnings never stop you.', 'Red and amber dots in the room show where.', 'Archilight checks them with your enquiry.'))}</div>${issues.map((i) => `<button type="button" class="warning ${i.severity}" data-marker="${esc(T.markerKey(i))}" data-pick="${i.where.light ? 'light' : 'track'}" data-id="${esc(i.where.light || i.where.track)}" title="${esc(issueWhere(L, i))}"><span class="sr">${esc(issueWhere(L, i))}: </span>${esc(i.message)}</button>`).join('')}</div>` : ''}
+    ${rows.length ? `<ul class="picks">${rows.map((r) => {
+      const tr = L.tracks.find((x) => x.id === r.id);
+      return `<li class="track-row">
+        <div class="track-row-head">${trackChip(tr, app.selected?.type === 'track' && app.selected.id === r.id)}${iconButton('remove', `Remove ${trackNo(L, r.id)} and its lights`, `data-track="${r.id}" data-action="remove-track-row"`)}</div>
+        ${r.lights.length ? `<ul class="picks nested">${r.lights.map(lightRow).join('')}</ul>` : '<p class="meta empty-track">No lights yet</p>'}
+      </li>`;
+    }).join('')}</ul>` : ''}
+    ${L.tracks.length ? `<div class="quote-part" id="quote-part">
+      <div class="list-foot">
+        <button type="button" class="parts-toggle" data-action="toggle-parts" aria-expanded="${Boolean(app.partsOpen)}" aria-controls="parts">${icon('parts')}<span>${nParts} parts</span>${icon('down', '', 'chev')}</button>
+        ${infoButton('quote-info', 'How the quote works', popText('We copy your tracks, lights, parts list and things to check, and open the Archilight enquiry form in a new tab.', 'Paste the list in and send it. Nothing is sent until you do.'))}
+      </div>
+      ${partsHtml()}
+      <button type="button" class="primary quote" data-action="quote">${icon('send')}<span>Ask for a quote</span></button>
+    </div>` : ''}
+    ${app.copyMsg ? `<p class="${app.copyOk ? 'ok-msg' : 'field-msg'}" role="status">${esc(app.copyMsg)}</p>` : ''}
+    ${app.formBlocked ? `<p><a class="text-link" href="${ENQUIRY_URL}" target="_blank" rel="noopener">Open the enquiry form ↗</a></p>` : ''}
+    ${app.copyText ? `<label>Your list<textarea id="list-text" rows="8" readonly>${esc(app.copyText)}</textarea></label>` : ''}
+    <p class="distributor"><a class="text-link" href="${DISTRIBUTOR.url}" target="_blank" rel="noopener" title="${esc(`Archilight is sold in New Zealand by ${DISTRIBUTOR.name}`)}">Sold by ${esc(DISTRIBUTOR.name)} ${icon('out')}</a></p>`;
+}
+
+// The tabs, the room bar (count) and the view bar (which view, Edit room open).
+function renderBars() {
+  const n = itemCount();
+  $('#count-n').textContent = String(n);
+  $('#count').setAttribute('aria-label', `Your list: ${n} item${n === 1 ? '' : 's'}`);
+  $('#count').title = `Your list: ${n} item${n === 1 ? '' : 's'}`;
+  $('#tab-count').textContent = n ? String(n) : '';
+  for (const b of document.querySelectorAll('[role="tab"][data-tab]')) {
+    const on = b.dataset.tab === app.tab;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+  }
+  $('#pane-add').hidden = app.tab !== 'add';
+  $('#pane-list').hidden = app.tab !== 'list';
+  $('#room-sheet').hidden = !app.roomOpen;
+  $('#edit-room').setAttribute('aria-expanded', String(app.roomOpen));
+  $('#view-3d').setAttribute('aria-pressed', String(app.viewMode === 'room'));
+  $('#view-top').setAttribute('aria-pressed', String(app.viewMode === 'top'));
+}
+
+function setTab(tab, { focus = false } = {}) {
+  app.tab = tab === 'list' ? 'list' : 'add';
+  renderBars();
+  if (focus) $(`#tab-${app.tab}`).focus();
+}
+
+// Quote → in the room bar: the List tab's quote part, in view, its button focused.
+function openQuote() {
+  setTab('list');
+  const part = $('#quote-part');
+  if (!part) { $('#chosen-heading')?.focus(); return; }
+  part.scrollIntoView({ block: 'nearest' });
+  part.querySelector('.quote')?.focus({ preventScroll: true });
+}
+
+async function shareLink() {
+  try {
+    await navigator.clipboard.writeText(location.href);
+    toast('Link copied. Anyone with it sees this plan.', { see: false });
+  } catch {
+    // Copying is blocked: show the link in a field, already selected, and keep it open until closed.
+    toast('Copy this link to share the plan.', { see: false, link: location.href });
+  }
+}
+
+function setRoomOpen(open) {
+  app.roomOpen = open;
+  renderBars();
+  if (open) ($('#room-grid [aria-pressed="true"]') || $('#room-close')).focus();
+  else $('#edit-room').focus();
+}
+
+function setViewMode(mode) {
+  app.viewMode = mode;
+  renderBars();
+  app.view3d?.setMode(mode);
+}
+
+
+// The suggested parts list: every line from partsList(), plain name first, code small.
+function partsHtml() {
+  const parts = partRows(app.state);
+  return `<div class="parts" id="parts"${app.partsOpen ? '' : ' hidden'}>
+    <ul class="parts-list">${parts.map((x) => `<li><span class="qty">${x.qty} ×</span><span><span class="part-name">${esc(x.name)}</span>${code(x.code)}<small class="why">${esc(x.why)}</small></span></li>`).join('')}</ul>
+    <p class="muted small">Tracks come in 1, 2 and 3 m pieces and cannot be cut. Lines marked “to be confirmed” are our best guess until Archilight checks them.</p>
+  </div>`;
+}
+
+// ---- Quote -----------------------------------------------------------------------------------------
+
+// Open the enquiry form in the same click (pop-up rules), copy the list, then say what happened.
+async function askQuote() {
+  const copying = copyList();
+  const w = window.open(ENQUIRY_URL, '_blank');
+  if (w) w.opener = null;
+  app.formBlocked = !w;
+  await copying;
+}
+
+async function copyList() {
+  const text = quoteText(app.state, location.href);
+  try {
+    await navigator.clipboard.writeText(text);
+    app.copyOk = true;
+    app.copyText = '';
+    app.copyMsg = app.formBlocked ? 'List copied. Open the enquiry form below and paste it in.' : 'List copied. Paste it into the enquiry form in the new tab.';
+  } catch {
+    app.copyOk = false;
+    app.copyText = text;
+    app.copyMsg = `Your browser blocked copying. Copy the list below and paste it into the enquiry form${app.formBlocked ? '' : ' in the new tab'}.`;
+  }
+  renderShop();
+  if (!app.copyOk) $('#list-text')?.select();
+}
+
+// ---- 3D stage --------------------------------------------------------------------------------------
+
+async function ensure3d() {
+  if (app.view3d || app.view3dFailed) return;
+  try {
+    const { View3D } = await import('./view3d.js');
+    app.view3d = new View3D($('#view3d'), {
+      onSelect: (ref) => select(ref ? { type: ref.type === 'track-end' ? 'track' : ref.type, id: ref.id } : null),
+      onFrame: placeTools,
+      onCloseUp: () => { app.closeHinted = true; if (app.hint?.text === CLOSE_HINT()) { app.hint = null; renderHint(); } },
+      onMove: (ref, target) => {
+        app.dragStart ||= app.state;
+        const base = app.dragStart;
+        if (ref.type === 'track' && target.surface) trackOnto(base, ref.id, target);
+        else if (ref.type === 'track') { app.state = T.snapMove(base, ref.id, target.u, target.v); app.ghost = T.ghostOfTrack(app.state, ref.id); app.live = null; renderHint(); }
+        else if (ref.type === 'track-end') {
+          app.state = T.dragEnd(base, ref.id, ref.end, target.along);
+          // Past where the wall or ceiling ends: the end stops there and the hint line says why.
+          const stop = T.dragEndStop(base, ref.id, ref.end, target.along);
+          app.live = stop ? { text: stop, bad: true } : null;
+          renderHint();
+        }
+        else if (ref.type === 'light' && target.offset !== undefined) app.state = T.dragLight(base, ref.id, target.offset);
+        else return;
+        app.selected = { type: ref.type === 'light' ? 'light' : 'track', id: ref.id };
+        app.moveFrame ||= requestAnimationFrame(() => { app.moveFrame = 0; draw3d(); });
+      },
+      onDrop: (ref) => {
+        cancelAnimationFrame(app.moveFrame);
+        app.moveFrame = 0;
+        const prev = app.dragStart;
+        const done = app.live && !app.live.bad ? app.live.notice : null;
+        app.dragStart = null;
+        app.live = null;
+        app.ghost = null;
+        app.view3d.ghost = null;
+        if (prev && prev !== app.state) commit(app.state, [], { prev, hint: done ? { text: done } : null });
+        else if (ref) select({ type: ref.type === 'track-end' ? 'track' : ref.type, id: ref.id });
+      },
+    });
+  } catch {
+    app.view3dFailed = true;
+    for (const id of ['reset-view', 'view-3d', 'view-top', 'zoom-in', 'zoom-out']) $(`#${id}`).disabled = true;
+    $('#view3d').innerHTML = '<p class="notice">This browser couldn’t start the 3D view (it needs WebGL). You can still plan with the lists.</p>';
+  }
+}
+
+// A track dragged onto another surface: it goes there (shortened to fit if need be), or a red
+// ghost and the reason show and it stays where it was.
+function trackOnto(base, id, target) {
+  const r = T.dragTrackTo(base, id, target.surface, target.u, target.v);
+  const t = base.tracks.find((x) => x.id === id);
+  app.state = r.layout;
+  if (r.ok) {
+    app.ghost = T.ghostOfTrack(r.layout, id);
+    app.live = { text: r.notice ? `${r.notice} Let go to put it here.` : 'Let go to put it here.', notice: r.notice };
+  } else {
+    app.ghost = T.ghostOf(base, { surface: target.surface, u: target.u, v: target.v, lengthMm: t.lengthMm, ok: false });
+    app.live = { text: r.notice, bad: true };
+  }
+  renderHint();
+}
+
+function draw3d() {
+  if (!app.view3d) return;
+  app.view3d.ghost = app.ghost || null;
+  app.view3d.selected = app.selected;
+  app.view3d.update(T.sceneInputs(app.state), { day: app.day, noWindow: !app.windowed, inCeiling: app.inCeiling, levels: app.lightsOn ? { ambient: 1, task: 1, accent: 1, decor: 1 } : { ambient: 0, task: 0, accent: 0, decor: 0 } });
+  // A track or light just picked or added: bring its track into view if it is not (after the room is
+  // drawn). Picking never turns the view; adding may move nearer to lights too small to see.
+  if (app.focus) { app.view3d.focusTrack(app.focus, freeView(), app.focusZoom); app.focus = null; app.focusZoom = false; }
+}
+
+// The part of the 3D view the light or track card does not cover (above it or beside it), so the
+// framed track is not hidden behind the card. -1 to 1 each way, as the camera sees it.
+function freeView() {
+  const ed = $('#stage-editor'), view = $('#view3d');
+  if (!ed || ed.hidden || !view) return null;
+  const a = view.getBoundingClientRect(), e = ed.getBoundingClientRect();
+  if (!a.width || !a.height || e.top >= a.bottom || e.bottom <= a.top || e.left >= a.right || e.right <= a.left) return null;
+  const above = (e.top - a.top) / a.height, beside = (a.right - e.right) / a.width;
+  if (Math.max(above, beside) < 0.3) return null;
+  return above >= beside ? { x0: -1, x1: 1, y0: 1 - 2 * above, y1: 1 } : { x0: 1 - 2 * beside, x1: 1, y0: -1, y1: 1 };
+}
+
+// The track of a picked track or light, to frame in the room.
+const trackOf = (ref) => (ref?.type === 'track' ? ref.id : ref?.type === 'light' ? app.state.lights.find((l) => l.id === ref.id)?.track : null);
+
+async function renderStage() {
+  $('#undo').disabled = !app.history.length;
+  const r = app.state.room, size = { length: r.length / 1000, width: r.width / 1000, height: r.height / 1000 };
+  const windowed = wallFeatures(r.key, size, furnitureFor(r.key, size)).some((f) => f.kind === 'window');
+  app.windowed = windowed;
+  app.day = windowed && app.dayPref;
+  $('#day').hidden = !windowed;
+  for (const [id, on] of [['lights', app.lightsOn], ['day', app.day], ['in-ceiling', app.inCeiling]]) {
+    $(`#${id}`).setAttribute('aria-pressed', String(on));
+  }
+  await ensure3d();
+  draw3d();
+}
+
+const CLOSE_HINT = () => `${matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} a track to see its lights up close.`;
+
+function select(ref) {
+  if (ref?.type !== app.selected?.type || ref?.id !== app.selected?.id) app.colours = false;
+  app.selected = ref;
+  app.hint = null;
+  // Said once, the first time a track or light is picked.
+  if (ref && !app.closeHinted && app.view3d && !app.view3dFailed) { app.closeHinted = true; app.hint = { text: CLOSE_HINT() }; }
+  app.focus = trackOf(ref) ?? null;
+  app.focusZoom = false;
+  keepFocus(renderShop);
+  draw3d();
+}
+
+function toast(text, { see = true, link = '' } = {}) {
+  const t = $('#toast'), field = $('#toast-link');
+  $('#toast-text').textContent = text;
+  $('#toast-see').hidden = !see || !narrow();
+  field.hidden = !link;
+  field.value = link;
+  $('#toast-close').hidden = !link;
+  t.classList.toggle('has-link', !!link);
+  t.hidden = false;
+  clearTimeout(app.toastTimer);
+  if (link) { field.focus(); field.select(); return; }
+  app.toastTimer = setTimeout(() => { t.hidden = true; }, 3000);
+}
+
+// ---- Events ----------------------------------------------------------------------------------------
+
+function pickRoom(key) {
+  if (key === app.state.room.key) return;
+  const next = T.pickRoom(app.state, key);
+  const fitted = T.fittedNotice(app.state, next);
+  commit(next, [], { hint: fitted ? { text: fitted } : null });
+  if (fitted) toast(fitted, { see: false });
+  app.view3d?.resetView();
+}
+
+function onClick(e) {
+  const b = e.target.closest('button');
+  if (!b) return undefined;
+  const d = b.dataset;
+  if (d.tool) return onTool(d.tool);
+  if (d.lightFinish && d.light) { app.colours = false; return commit(T.setLightFinish(app.state, d.light, d.lightFinish)); }
+  if (d.room) return pickRoom(d.room);
+  if (d.roomStep) {
+    const k = d.roomStep, cur = app.state.room[k] / 1000;
+    return setSize(k, Math.round((cur + Number(d.delta) * ROOM_STEP[k]) * 100) / 100);
+  }
+  if (d.cat) { app.cat = d.cat; app.query = ''; $('#search').value = ''; return keepFocus(renderAdd); }
+  if (d.tab) { setTab(d.tab); return b.closest('[role="tablist"]') ? undefined : $(`#tab-${app.tab}`).focus(); }
+  if (d.entry) {
+    const e = C.entryById(d.entry);
+    return place(e, d.code === undefined ? e?.code : d.code || null);
+  }
+  if (d.pick) return select({ type: d.pick, id: d.id });
+  if (d.step) return stepRow(d.row, Number(d.step));
+  if (d.finish && d.track) { app.colours = false; return commit(T.setTrackFinish(app.state, d.track, d.finish)); }
+  if (d.addShape) return addTrack(d.addShape);
+  if (d.mount && d.track) return commit(T.setMount(app.state, d.track, d.mount));
+  if (d.length && d.track) return commit(T.setPlace(app.state, d.track, 'length', Number(d.length) * 1000));
+  if (d.remove) return removeRow(d.remove);
+  switch (d.action) {
+    case 'clear-search': app.query = ''; $('#search').value = ''; renderAdd(); return $('#search').focus();
+    case 'deselect': return select(null);
+    case 'space-evenly': return commit(T.spaceEvenly(app.state, d.track));
+    case 'select-track': return select({ type: 'track', id: d.track });
+    case 'add-track': return addTrack();
+    case 'quote': return askQuote();
+    case 'toggle-parts': app.partsOpen = !app.partsOpen; return keepFocus(renderShop);
+    case 'remove-track': case 'remove-light': return removeSelected();
+    case 'remove-track-row': app.selected = { type: 'track', id: d.track }; return removeSelected();
+    case 'clear-all':
+      app.selected = null;
+      commit({ ...app.state, tracks: [], lights: [] });
+      return toast('All tracks and lights removed. Undo brings them back.');
+    default: return undefined;
+  }
+}
+
+// A new model keeps the light where it is; if it now overlaps or runs past an end, say so.
+function changeModel(id, code) {
+  const next = T.setLightModel(app.state, id, code);
+  commit(next);
+  const clash = check(next).some((i) => (i.id === 'overlap' || i.id === 'past-end') && (i.where.light === id || i.where.other === id));
+  if (clash) toast('This model is longer and now overlaps another light or the track end. Drag it along the track. See Things to check.', { see: false });
+}
+
+function onChange(e) {
+  const t = e.target, d = t.dataset, L = app.state;
+  if (t.name === 'drop') {
+    const row = trackRows(L).flatMap((x) => x.lights).find((x) => x.key === d.row);
+    return row ? commit(T.setRowDrop(L, row.ids, t.value)) : render();
+  }
+  if (d.light) {
+    if (t.name === 'light-model') return t.value ? changeModel(d.light, t.value) : render();
+    if (t.name === 'light-finish') return commit(T.setLightFinish(L, d.light, t.value));
+    if (t.name === 'light-aim') return commit(T.setAim(L, d.light, t.value));
+    if (t.name === 'light-tilt') return commit(T.setAim(L, d.light, 'wall', Number(t.value)));
+  }
+  if (d.track && d.place) {
+    if (d.place === 'drop') return commit(T.setTrackDrop(L, d.track, Number(t.value) * 10));
+    if (t.value === '') return render();
+    return commit(T.setPlace(L, d.track, d.place, Number(t.value) * 10));
+  }
+  switch (d.field) {
+    case 'length': case 'width': case 'height':
+      return setSize(d.field, t.value === '' ? NaN : Number(t.value));
+    case 'ceiling': return commit(T.setRoomDetails(L, { ceiling: t.value }));
+    case 'walls': return commit(T.setRoomDetails(L, { walls: t.value }));
+    case 'track-surface': {
+      // "Where" in Exact position: the track moves to the middle of that ceiling or wall.
+      const size = surfaceSize(L, t.value);
+      const r = T.dragTrackTo(L, d.track, t.value, size.u / 2, size.v / 2);
+      if (!r.ok) { toast(r.notice || T.DOES_NOT_FIT, { see: false }); return render(); }
+      return commit(r.layout, [], { hint: r.notice ? { text: r.notice } : null });
+    }
+    default: return undefined;
+  }
+}
+
+function onInput(e) {
+  const t = e.target;
+  if (t.id === 'search') {
+    app.query = t.value;
+    renderAdd();
+  }
+}
+
+// ---- Dragging a light card into the room (pointer events: mouse, pen and touch) -----------------
+// Mouse: press and move. Touch: press and hold a moment, then move (a quick swipe still scrolls).
+
+const HOLD_MS = 280;
+
+function cardDown(e) {
+  const el = e.target.closest('[data-drag-code], [data-drag-shape]');
+  if (!el || e.button !== 0 || !(el.dataset.dragCode || el.dataset.dragShape) || app.card) return;
+  if (e.pointerType === 'mouse') e.preventDefault(); // no text selection while dragging
+  app.card = { el, code: el.dataset.dragCode, shape: el.dataset.dragShape || null, finish: el.dataset.dragFinish || null, name: el.dataset.dragName || 'This light',
+    x: e.clientX, y: e.clientY, pointerId: e.pointerId, touch: e.pointerType !== 'mouse', active: false, target: null, frame: 0 };
+  if (app.card.touch) app.card.timer = setTimeout(() => app.card && startCard(app.card.x, app.card.y), HOLD_MS);
+}
+
+function startCard(x, y) {
+  const c = app.card;
+  c.active = true;
+  clearTimeout(c.timer);
+  const chip = document.createElement('div');
+  chip.className = 'drag-chip';
+  const img = c.el.querySelector('img, svg');
+  if (img) chip.appendChild(img.cloneNode(true));
+  document.body.appendChild(chip);
+  c.chip = chip;
+  document.body.classList.add('is-card-dragging');
+  navigator.vibrate?.(10);
+  moveCard({ clientX: x, clientY: y });
+}
+
+function moveCard(e) {
+  const c = app.card;
+  c.chip.style.transform = `translate(${e.clientX + 14}px, ${e.clientY + 14}px)`; // beside the pointer: the ghost shows
+  c.last = { clientX: e.clientX, clientY: e.clientY };
+  c.frame ||= requestAnimationFrame(() => { c.frame = 0; if (app.card === c) previewCard(c.last); });
+}
+
+// What a drop here would do: the ghost and the hint (nothing changes until the drop).
+function previewCard(at) {
+  const c = app.card;
+  const view = $('#view3d').getBoundingClientRect();
+  const over = app.view3d && at.clientX >= view.left && at.clientX <= view.right && at.clientY >= view.top && at.clientY <= view.bottom;
+  c.target = over ? app.view3d.dropTargetAt(at, { surfaceOnly: Boolean(c.shape) }) : null;
+  const L = app.state, tg = c.target;
+  if (c.shape) return previewTrack(c, over);
+  const r = tg ? T.dropCard(L, tg, c.code, c.name, c.finish) : null;
+  c.result = r;
+  if (!tg) {
+    app.ghost = null;
+    app.live = { text: over ? 'Drag onto the ceiling, a wall or a track.' : 'Drag the light into the room above.' };
+  } else if (r.ok) {
+    app.ghost = tg.kind === 'track' ? T.ghostOfSpot(r.layout, tg.id, r.layout.lights.find((l) => l.id === r.lightId).offsetMm, true) : T.ghostOfTrack(r.layout, r.trackId);
+    app.live = { text: tg.kind === 'track' ? 'Let go to add it to this track.' : 'Let go to add it on a new 1 m track.' };
+  } else {
+    app.ghost = tg.kind === 'track' ? T.ghostOfSpot(L, tg.id, tg.offset, false) : T.ghostOf(L, { surface: tg.surface, u: tg.u, v: tg.v, ok: false });
+    app.live = { text: r.notice || 'This light cannot go here.', bad: true };
+  }
+  renderHint();
+  app.view3d?.setGhost(app.ghost);
+}
+
+// A track card over the room: where the new track would go (its ghost), or why it cannot.
+function previewTrack(c, over) {
+  const L = app.state, tg = c.target;
+  const r = tg ? T.dropTrack(L, tg, c.shape, { type: app.add.type, finish: app.add.finish }) : null;
+  c.result = r;
+  if (!tg) {
+    app.ghost = null;
+    app.live = { text: over ? 'Drag onto the ceiling or a wall.' : 'Drag the track into the room.' };
+  } else if (r.ok) {
+    app.ghost = T.ghostOfTrack(r.layout, r.trackId);
+    app.live = { text: r.notice ? `${r.notice} Let go to put it here.` : 'Let go to put it here.' };
+  } else {
+    app.ghost = tg.kind === 'surface' ? T.ghostOf(L, { surface: tg.surface, u: tg.u, v: tg.v, lengthMm: T.NEW_TRACK_MM, ok: false }) : null;
+    app.live = { text: r.notice || T.DOES_NOT_FIT, bad: true };
+  }
+  renderHint();
+  app.view3d?.setGhost(app.ghost);
+}
+
+function endCard(drop) {
+  const c = app.card;
+  if (!c) return;
+  clearTimeout(c.timer);
+  cancelAnimationFrame(c.frame);
+  if (c.active && drop && c.last) previewCard(c.last); // where it was let go
+  app.card = null;
+  if (!c.active) return;
+  app.suppressClick = true;
+  setTimeout(() => { app.suppressClick = false; }, 0);
+  c.chip?.remove();
+  document.body.classList.remove('is-card-dragging');
+  const r = drop ? c.result : null;
+  app.ghost = null;
+  app.live = null;
+  if (app.view3d) app.view3d.ghost = null;
+  if (r?.ok && c.shape) {
+    app.selected = { type: 'track', id: r.trackId };
+    commit(r.layout, [], { hint: { text: `${r.notice ? `${r.notice} ` : ''}${c.shape === 'straight' ? 'Drag a round end to change its length.' : 'Drag it to move it as a whole.'}` } });
+    toast(`${c.name} added.`);
+    return;
+  }
+  if (r?.ok) {
+    if (app.state.lights.length >= MAX_LIGHTS) { toast(`Up to ${MAX_LIGHTS} lights here.`); render(); return; }
+    app.selected = { type: 'light', id: r.lightId };
+    commit(r.layout, [], { hint: r.notice ? { text: r.notice } : null });
+    toast(r.message);
+    return;
+  }
+  render();
+}
+
+function init() {
+  initPopovers(document);
+  // Phone: the 3D view sticks to the top of the page. Its height becomes the page's
+  // scroll-padding-top (styles.css), so focus, scrollIntoView and popovers stop below it.
+  const stage = $('.stage');
+  if (stage && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--stage-h', `${Math.round(stage.getBoundingClientRect().height)}px`)).observe(stage);
+  document.addEventListener('pointerdown', cardDown);
+  window.addEventListener('pointermove', (e) => {
+    const c = app.card;
+    if (!c || e.pointerId !== c.pointerId) return;
+    if (c.active) { moveCard(e); return; }
+    const far = Math.hypot(e.clientX - c.x, e.clientY - c.y);
+    if (c.touch) { if (far > 8) endCard(false); } // moved before the hold: a scroll
+    else if (far > 6) startCard(e.clientX, e.clientY);
+  });
+  window.addEventListener('pointerup', (e) => { if (app.card && e.pointerId === app.card.pointerId) endCard(true); });
+  window.addEventListener('pointercancel', (e) => { if (app.card && e.pointerId === app.card.pointerId) endCard(false); });
+  // Once a hold has picked a card up, the finger drags it instead of scrolling the page.
+  document.addEventListener('touchmove', (e) => { if (app.card?.active && e.cancelable) e.preventDefault(); }, { passive: false });
+  document.addEventListener('contextmenu', (e) => { if (app.card) e.preventDefault(); });
+  document.addEventListener('click', (e) => { if (app.suppressClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('dragstart', (e) => { if (e.target.closest?.('[data-drag-code], [data-drag-shape]')) e.preventDefault(); });
+  // A tap that picks a light can show the toolbar right where the finger is; the click that follows
+  // the tap must not press a toolbar button. Toolbar buttons answer only a press that began on them
+  // (or the keyboard).
+  document.addEventListener('pointerdown', (e) => { app.downInTools = Boolean(e.target.closest?.('#stage-tools')); }, true);
+  $('#stage-tools').addEventListener('click', (e) => {
+    if (e.detail !== 0 && !app.downInTools) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  for (const el of [$('#shop'), $('#stage-editor'), $('#stage-tools'), $('#room-sheet')]) {
+    el.addEventListener('click', onClick);
+    el.addEventListener('change', onChange);
+    el.addEventListener('input', onInput);
+  }
+  $('#reset-view').addEventListener('click', () => app.view3d?.resetView({ ease: true }));
+  $('#view-3d').addEventListener('click', () => setViewMode('room'));
+  $('#view-top').addEventListener('click', () => setViewMode('top'));
+  $('#zoom-in').addEventListener('click', () => app.view3d?.zoomBy(0.8));
+  $('#zoom-out').addEventListener('click', () => app.view3d?.zoomBy(1.25));
+  $('#edit-room').addEventListener('click', () => setRoomOpen(!app.roomOpen));
+  $('#room-close').addEventListener('click', () => setRoomOpen(false));
+  $('#undo').addEventListener('click', undo);
+  $('#share').addEventListener('click', shareLink);
+  $('#toast-close').addEventListener('click', () => { $('#toast').hidden = true; $('#share').focus(); });
+  $('#toast-link').addEventListener('focus', (e) => e.target.select());
+  $('#count').addEventListener('click', () => setTab('list', { focus: true }));
+  $('#quote-top').addEventListener('click', openQuote);
+  // The two tabs: arrow keys move between them (a tab list).
+  $('.tabs').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    setTab(app.tab === 'add' ? 'list' : 'add', { focus: true });
+  });
+  $('#day').addEventListener('click', () => {
+    app.dayPref = !app.day;
+    if (!app.dayPref && app.hint?.text?.includes(DAY_HINT)) app.hint = null;
+    renderStage(); renderHint();
+  });
+  $('#lights').addEventListener('click', () => { app.lightsOn = !app.lightsOn; renderStage(); });
+  $('#in-ceiling').addEventListener('click', () => { app.inCeiling = !app.inCeiling; renderStage(); });
+  $('#toast-see').addEventListener('click', () => { $('#toast').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' }); });
+  document.addEventListener('keydown', (e) => {
+    const typing = e.target.closest('input, textarea, select');
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); undo(); return; }
+    if ((e.key === 'Delete' || e.key === 'Backspace') && app.selected && !typing) { e.preventDefault(); removeSelected(); }
+    if (e.key === 'Escape' && app.roomOpen && !document.querySelector('.pop:not([hidden])')) { setRoomOpen(false); return; }
+    if (e.key === 'Escape' && app.selected) select(null);
+  });
+
+  const hash = location.hash.slice(1);
+  if (hash.startsWith('p=')) {
+    const r = decodeState(hash.slice(2));
+    commit(r.layout, r.notice ? [r.notice] : [], { record: false });
+    return;
+  }
+  commit(T.roomLayout('living'), [], { record: false });
+}
+
+window.__planner = {
+  pickRoom, place: (id) => place(C.entryById(id)), undo, stepRow, removeRow, addTrack,
+  rows: () => trackRows(app.state), issues: () => check(app.state),
+  parts: () => partRows(app.state), quoteText: () => quoteText(app.state, location.href),
+  markers: () => app.view3d?.markers ?? [],
+  setAdd: (patch) => { app.add = { ...app.add, ...patch, msg: null }; render(); },
+  select: (ref) => select(ref),
+  view3dIsBlank: () => (app.view3d ? app.view3d.isBlank() : true),
+  screenOf: (ref) => app.view3d?.screenOf(ref) ?? null,
+  screenAt: (p) => app.view3d?.screenAt(p) ?? null,
+  hint: () => $('#hint').textContent,
+  look: (eye, target) => app.view3d?.look(eye, target),
+  focusTrack: (id) => app.view3d?.focusTrack(id),
+  get view3d() { return app.view3d; },
+  get selected() { return app.selected; },
+  get state() { return app.state; },
+  surfaceSize: (s) => surfaceSize(app.state, s),
+};
+
+init();

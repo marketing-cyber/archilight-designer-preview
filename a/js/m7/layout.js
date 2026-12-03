@@ -1,0 +1,582 @@
+// M7 layout model: rooms, tracks and lights in millimetres, pure helpers, share link.
+// Surface coordinates: ceiling u = along the room length, v = across the room;
+// walls u = along the wall, v = height from the floor. A track's (u, v) is its start point on
+// its centre line; it runs lengthMm in +axis. A light's offsetMm is its centre from the start.
+import { TRACKS, variantByCode } from './catalog.js';
+import { CLEAR_WALL_MM, HEAD_HEIGHT_MM, MIN_DROP_MM } from './constants.js';
+
+export const SURFACES = ['ceiling', 'wall-n', 'wall-e', 'wall-s', 'wall-w'];
+export const MIN_TRACK_MM = 1000;
+export const MAX_TRACK_MM = 12000;
+export const DEFAULT_DROP_MM = 300;      // M7H: track hangs 300 mm below the ceiling by default
+export const WALL_TRACK_BELOW_CEILING_MM = 300;
+const TRACK_TYPES = TRACKS.map(t => t.type);
+
+const mm = m => Math.round(Number(m) * 1000);
+const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+export function emptyLayout(roomKey, sizeM) {
+  const [length, width, height] = Array.isArray(sizeM) ? sizeM : [sizeM.length, sizeM.width, sizeM.height];
+  return {
+    v: 6,
+    room: { key: roomKey, length: mm(length), width: mm(width), height: mm(height),
+      ceiling: 'plasterboard', walls: 'plasterboard', openings: [] },
+    tracks: [],
+    lights: [],
+  };
+}
+
+export function surfaceSize(L, surface) {
+  const { length, width, height } = L.room;
+  if (surface === 'ceiling') return { u: length, v: width };
+  if (surface === 'wall-n' || surface === 'wall-s') return { u: length, v: height };
+  return { u: width, v: height };
+}
+
+export function roundLength(lengthMm) {
+  const n = Number.isFinite(lengthMm) ? lengthMm : MIN_TRACK_MM;
+  return clamp(Math.round(n / 1000) * 1000, MIN_TRACK_MM, MAX_TRACK_MM);
+}
+
+export function trackPieces(lengthMm) {
+  let left = roundLength(lengthMm);
+  const out = [];
+  for (const p of [3000, 2000, 1000]) while (left >= p) { out.push(p); left -= p; }
+  return out;
+}
+
+// Longest whole-metre track that fits along `axis` inside the wall clearances; 0 if none.
+export function longestFit(L, surface, axis) {
+  const room = surfaceSize(L, surface)[axis] - 2 * CLEAR_WALL_MM;
+  const n = Math.min(MAX_TRACK_MM, Math.floor(room / 1000) * 1000);
+  return n >= MIN_TRACK_MM ? n : 0;
+}
+
+const nextId = (items, prefix) =>
+  prefix + (1 + items.reduce((m, x) => Math.max(m, Number(String(x.id).slice(1)) || 0), 0));
+
+const replaceTrack = (L, id, fn) => ({ ...L, tracks: L.tracks.map(t => (t.id === id ? fn(t) : t)) });
+
+// Start position along an axis: centred, then kept inside the clearances when it fits.
+function placeAlong(size, lengthMm) {
+  const centred = Math.round((size - lengthMm) / 2);
+  if (lengthMm + 2 * CLEAR_WALL_MM > size) return centred;
+  return clamp(centred, CLEAR_WALL_MM, size - CLEAR_WALL_MM - lengthMm);
+}
+
+export function addTrack(L, { surface = 'ceiling', type = 'M7A', lengthMm = 2000, finish = 'F04' } = {}) {
+  const size = surfaceSize(L, surface);
+  const len = roundLength(lengthMm);
+  const axis = surface === 'ceiling' && size.v > size.u ? 'v' : 'u';
+  const across = axis === 'u' ? 'v' : 'u';
+  const pos = { [axis]: placeAlong(size[axis], len) };
+  pos[across] = surface === 'ceiling'
+    ? Math.round(size[across] / 2)
+    : Math.max(Math.round(size.v / 2), size.v - WALL_TRACK_BELOW_CEILING_MM);
+  const id = nextId(L.tracks, 't');
+  const track = { id, surface, type, finish, u: pos.u, v: pos.v, axis, lengthMm: len,
+    dropMm: type === 'M7H' ? DEFAULT_DROP_MM : 0, links: [] };
+  return { layout: { ...L, tracks: [...L.tracks, track] }, id };
+}
+
+// New room size in metres. Tracks that no longer fit are shortened and slid back in where they can
+// (fitTracks); one that cannot fit at all stays and rules.js flags it.
+export function resizeRoom(L, sizeM) {
+  const r = emptyLayout(L.room.key, sizeM).room;
+  return fitTracks({ ...L, room: { ...L.room, length: r.length, width: r.width, height: r.height } }).layout;
+}
+
+// Room point of a track end: x along the room length, y across, z height from the floor.
+// Walls, seen from inside, run anticlockwise: wall-n y = 0 (u from x = 0), wall-e x = length,
+// wall-s y = width (u from x = length), wall-w x = 0 (u from y = width).
+export function pointOf(L, track, end) {
+  const a = track.axis === 'u' ? track.u : track.v;
+  const along = end === 'end' ? a + track.lengthMm : a;
+  const u = track.axis === 'u' ? along : track.u;
+  const v = track.axis === 'v' ? along : track.v;
+  const { length, width, height } = L.room;
+  switch (track.surface) {
+    case 'ceiling': return { x: u, y: v, z: height - (track.dropMm || 0) };
+    case 'wall-n': return { x: u, y: 0, z: v };
+    case 'wall-e': return { x: length, y: u, z: v };
+    case 'wall-s': return { x: length - u, y: width, z: v };
+    default: return { x: 0, y: width - u, z: v };
+  }
+}
+
+// Which ends of a track are joined to another track (theirs or ours).
+export function linkedEnds(L, track) {
+  const ends = new Set(track.links.map(k => k.end));
+  for (const other of L.tracks) {
+    for (const k of other.links) {
+      if (k.to !== track.id) continue;
+      const joint = pointOf(L, other, k.end);
+      ends.add(dist(pointOf(L, track, 'start'), joint) <= dist(pointOf(L, track, 'end'), joint) ? 'start' : 'end');
+    }
+  }
+  return ends;
+}
+
+// Runs: groups of track ids joined by corner links, in layout order.
+export function runs(L) {
+  const ids = L.tracks.map(t => t.id);
+  const parent = new Map(ids.map(id => [id, id]));
+  const find = id => (parent.get(id) === id ? id : find(parent.get(id)));
+  for (const t of L.tracks) for (const k of t.links) if (parent.has(k.to)) parent.set(find(t.id), find(k.to));
+  const groups = new Map();
+  for (const id of ids) {
+    const root = find(id);
+    if (!groups.has(root)) groups.set(root, []);
+    groups.get(root).push(id);
+  }
+  return [...groups.values()];
+}
+
+// ---- Tracks stay inside their surface (like furniture that stops at the wall) ----
+
+// The stretch along a track's axis it may use: the wall clearance at a free end, none at a joined one
+// (a corner piece meets the other track there).
+function stretch(L, t) {
+  const size = surfaceSize(L, t.surface)[t.axis];
+  const ends = linkedEnds(L, t);
+  return { lo: ends.has('start') ? 0 : CLEAR_WALL_MM, hi: ends.has('end') ? size : size - CLEAR_WALL_MM, ends };
+}
+const wholeMetres = mm => Math.min(MAX_TRACK_MM, Math.floor(mm / 1000) * 1000);
+
+// Longest whole-metre length a track can have. `keep`: the end that stays put ('start' or 'end', as
+// when the other end is dragged); none: the track may also slide (the length - / + buttons).
+// 0 when not even 1 m fits.
+export function maxTrackLength(L, id, keep = null) {
+  const t = L.tracks.find(x => x.id === id);
+  if (!t) return 0;
+  const { lo, hi, ends } = stretch(L, t);
+  const fixed = keep ?? (ends.size ? 'start' : null);
+  const a0 = t[t.axis], a1 = a0 + t.lengthMm;
+  const n = wholeMetres(fixed === 'start' ? hi - a0 : fixed === 'end' ? a1 - lo : hi - lo);
+  return n >= MIN_TRACK_MM ? n : 0;
+}
+
+// The track kept inside its surface with the clearances: shortened to the longest whole metre that
+// fits, then slid in. A joined track keeps its start where it is and only gets shorter. When
+// not even 1 m fits, it is left as it is (rules.js flags it). Lights on a shortened track keep their
+// order and are spaced along it. Returns L itself when nothing changes.
+export function fitTrack(L, id) {
+  const t = L.tracks.find(x => x.id === id);
+  if (!t) return L;
+  const max = maxTrackLength(L, id);
+  if (!max) return L;
+  const len = Math.min(t.lengthMm, max);
+  const { lo, hi, ends } = stretch(L, t);
+  const ax = t.axis, other = across(ax);
+  const next = { ...t, lengthMm: len };
+  if (!ends.size) {
+    next[ax] = clamp(t[ax], lo, hi - len);
+    const size = surfaceSize(L, t.surface)[other];
+    if (size >= 2 * CLEAR_WALL_MM) next[other] = clamp(t[other], CLEAR_WALL_MM, size - CLEAR_WALL_MM);
+  }
+  if (next.lengthMm === t.lengthMm && next.u === t.u && next.v === t.v) return L;
+  return { ...replaceTrack(L, id, () => next), lights: carryLights(L, id, t.lengthMm, len) };
+}
+
+// Every track fitted (after the room gets smaller). `ids`: the tracks that were shortened or moved.
+export function fitTracks(L) {
+  let out = L;
+  const ids = [];
+  for (const t of L.tracks) {
+    const next = fitTrack(out, t.id);
+    if (next !== out) ids.push(t.id);
+    out = next;
+  }
+  return { layout: out, ids };
+}
+
+// Whether a track runs past its surface (the wall clearance counted at free ends).
+export function isOutside(L, t) {
+  const { lo, hi } = stretch(L, t);
+  const size = surfaceSize(L, t.surface)[across(t.axis)];
+  return t[t.axis] < lo || t[t.axis] + t.lengthMm > hi || t[across(t.axis)] < 0 || t[across(t.axis)] > size;
+}
+
+export function moveTrack(L, id, u, v) {
+  return fitTrack(replaceTrack(L, id, t => ({ ...t, u: Math.round(u), v: Math.round(v) })), id);
+}
+
+export function setTrackLength(L, id, lengthMm) {
+  return fitTrack(replaceTrack(L, id, t => ({ ...t, lengthMm: roundLength(lengthMm) })), id);
+}
+
+// Lights stay on the track even if they no longer fit the new type; rules.js flags them.
+export function setTrackType(L, id, type) {
+  return replaceTrack(L, id, t => ({ ...t, type,
+    dropMm: type === 'M7H' ? (t.dropMm > 0 ? t.dropMm : DEFAULT_DROP_MM) : 0 }));
+}
+
+export function removeTrack(L, id) {
+  return {
+    ...L,
+    tracks: L.tracks.filter(t => t.id !== id)
+      .map(t => (t.links.some(k => k.to === id) ? { ...t, links: t.links.filter(k => k.to !== id) } : t)),
+    lights: L.lights.filter(l => l.track !== id),
+  };
+}
+
+// Height from the floor of the underside of a ceiling track (track drop and profile counted).
+export function trackUnderside(L, t) {
+  if (t.type === 'M7E' || t.type === 'M7T') return L.room.height;
+  const h = TRACKS.find(s => s.type === t.type)?.profile.h ?? 0;
+  return L.room.height - (t.type === 'M7H' ? t.dropMm || 0 : 0) - h;
+}
+
+// Pendants: catalogue size.h is the longest cable (variant.dropMm) plus the body.
+const isPendant = found => found?.family.type === 'pendant';
+const pendantBody = v => v.size.h - v.dropMm;
+
+// Overall height of a light below the track, using a pendant's chosen drop.
+export function lightHeightMm(light, found = variantByCode(light.code)) {
+  if (!found) return 0;
+  const v = found.variant;
+  return isPendant(found) && Number.isFinite(light.dropMm) ? pendantBody(v) + light.dropMm : (v.size.h ?? 0);
+}
+
+const clampDrop = (v, mm) => clamp(Math.round(mm), MIN_DROP_MM, v.dropMm);
+
+// Longest drop that keeps the pendant's bottom at or above head height, within the cable range.
+// Wall tracks use the lower track end as the hanging point.
+export function defaultDrop(L, track, variant) {
+  const top = track.surface === 'ceiling' ? trackUnderside(L, track)
+    : Math.min(pointOf(L, track, 'start').z, pointOf(L, track, 'end').z);
+  return clampDrop(variant, Math.floor(top - pendantBody(variant) - HEAD_HEIGHT_MM));
+}
+
+export function setLightDrop(L, id, mm) {
+  const light = L.lights.find(l => l.id === id);
+  const found = light && variantByCode(light.code);
+  if (!isPendant(found) || !Number.isFinite(Number(mm))) return L;
+  return { ...L, lights: L.lights.map(l => (l.id === id ? { ...l, dropMm: clampDrop(found.variant, Number(mm)) } : l)) };
+}
+
+const lightLength = light => variantByCode(light.code)?.variant.lengthMm ?? 0;
+
+export function lightSpan(light) {
+  const half = lightLength(light) / 2;
+  return { start: light.offsetMm - half, end: light.offsetMm + half };
+}
+
+// Free stretches of a track, given the lights already on it.
+function gaps(trackLen, others) {
+  const spans = others.map(lightSpan).sort((a, b) => a.start - b.start);
+  const out = [];
+  let at = 0;
+  for (const s of spans) {
+    if (s.start > at) out.push({ start: at, end: Math.min(s.start, trackLen) });
+    at = Math.max(at, s.end);
+  }
+  if (at < trackLen) out.push({ start: at, end: trackLen });
+  return out.filter(g => g.end > g.start);
+}
+
+export function addLight(L, trackId, code, finish) {
+  const found = variantByCode(code);
+  const track = L.tracks.find(t => t.id === trackId);
+  if (!found || !track) return { layout: L, id: null };
+  const len = found.variant.lengthMm;
+  const onTrack = L.lights.filter(l => l.track === trackId);
+  const gap = gaps(track.lengthMm, onTrack).find(g => g.end - g.start >= len);
+  const start = gap ? gap.start : onTrack.reduce((m, l) => Math.max(m, lightSpan(l).end), 0);
+  const id = nextId(L.lights, 'l');
+  const light = { id, track: trackId, offsetMm: start + len / 2, family: found.family.id, code,
+    finish: finish ?? found.variant.finishes[0].code, aim: 'down', tiltDeg: 0 };
+  if (isPendant(found)) light.dropMm = defaultDrop(L, track, found.variant);
+  return { layout: { ...L, lights: [...L.lights, light] }, id };
+}
+
+// Snaps to the nearest free spot when the target overlaps a light or passes an end;
+// with no free spot the light stays where it was dropped (rules.js shows the overlap).
+export function moveLight(L, id, offsetMm) {
+  const light = L.lights.find(l => l.id === id);
+  const track = light && L.tracks.find(t => t.id === light.track);
+  if (!track) return L;
+  const len = lightLength(light);
+  const half = len / 2;
+  const free = gaps(track.lengthMm, L.lights.filter(l => l.track === track.id && l.id !== id));
+  let best = null;
+  for (const g of free) {
+    if (g.end - g.start < len) continue;
+    const c = clamp(offsetMm, g.start + half, g.end - half);
+    if (best === null || Math.abs(c - offsetMm) < Math.abs(best - offsetMm)) best = c;
+  }
+  const target = best ?? (len <= track.lengthMm ? clamp(offsetMm, half, track.lengthMm - half) : offsetMm);
+  return { ...L, lights: L.lights.map(l => (l.id === id ? { ...l, offsetMm: Math.round(target * 10) / 10 } : l)) };
+}
+
+export function removeLight(L, id) {
+  return { ...L, lights: L.lights.filter(l => l.id !== id) };
+}
+
+// ---- Turn, move to another surface, drop a light (IKEA-style drag) ----
+
+export const NOTICES = {
+  linked: 'Joined tracks move as a whole on their own surface. Remove the join first.',
+  hanging: 'Hanging track goes on the ceiling only.',
+  pendant: 'Pendants hang from the ceiling.',
+  noRoom: 'There is no room for a track here.',
+  noFit: 'This light does not fit this track.',
+  unknown: 'This light cannot be added yet.',
+  shortened: lengthMm => `Shortened to ${lengthMm / 1000} m to fit.`,
+  newTrack: 'New 1 m track added. Drag its end to make it longer.',
+};
+
+const across = axis => (axis === 'u' ? 'v' : 'u');
+const isLinked = (L, t) => t.links.length > 0 || L.tracks.some(o => o.links.some(k => k.to === t.id));
+const centreOf = t => ({ [t.axis]: t[t.axis] + t.lengthMm / 2, [across(t.axis)]: t[across(t.axis)] });
+
+// A track of `lengthMm` along `axis` centred on (u, v), kept inside the wall clearances.
+function placeCentred(L, surface, axis, lengthMm, u, v) {
+  const size = surfaceSize(L, surface);
+  const c = { u, v };
+  const other = across(axis);
+  return {
+    [axis]: Math.round(clamp(c[axis] - lengthMm / 2, CLEAR_WALL_MM, size[axis] - CLEAR_WALL_MM - lengthMm)),
+    [other]: Math.round(clamp(c[other], CLEAR_WALL_MM, size[other] - CLEAR_WALL_MM)),
+  };
+}
+
+// Lights keep their places; on a shorter track they keep their order and are spaced evenly.
+function carryLights(L, id, oldLen, newLen) {
+  if (newLen >= oldLen) return L.lights;
+  const mine = L.lights.filter(l => l.track === id).sort((a, b) => a.offsetMm - b.offsetMm);
+  const at = new Map(mine.map((l, i) => [l.id, Math.round(((i + 0.5) * newLen) / mine.length * 10) / 10]));
+  return L.lights.map(l => (at.has(l.id) ? { ...l, offsetMm: at.get(l.id) } : l));
+}
+
+// The track at a new place, direction and length (shortened to fit), lights carried.
+function relocate(L, t, surface, axis, u, v) {
+  const fit = longestFit(L, surface, axis);
+  if (!fit) return { layout: L, notice: NOTICES.noRoom };
+  const len = Math.min(t.lengthMm, fit);
+  const pos = placeCentred(L, surface, axis, len, u, v);
+  const layout = {
+    ...replaceTrack(L, t.id, x => ({ ...x, surface, axis, u: pos.u, v: pos.v, lengthMm: len })),
+    lights: carryLights(L, t.id, t.lengthMm, len),
+  };
+  return { layout, notice: len < t.lengthMm ? NOTICES.shortened(len) : null };
+}
+
+// Turn a straight track 90 degrees about its centre: flat to upright on a wall, along the room's
+// length to across it on the ceiling. Too long: shortened to the longest whole metre that fits.
+export function turnTrack(L, id) {
+  const t = L.tracks.find(x => x.id === id);
+  if (!t) return { layout: L, notice: null };
+  if (isLinked(L, t)) return { layout: L, notice: NOTICES.linked };
+  const c = centreOf(t);
+  return relocate(L, t, t.surface, across(t.axis), c.u, c.v);
+}
+
+// The direction a track takes on another surface: on a wall it lies flat unless it was upright
+// on a wall; on the ceiling a flat wall track keeps its line, an upright one runs along the room.
+function axisOn(t, surface) {
+  if (surface === t.surface) return t.axis;
+  if (surface !== 'ceiling') return t.surface !== 'ceiling' ? t.axis : 'u';
+  if (t.surface === 'ceiling' || t.axis === 'v') return 'u';
+  return t.surface === 'wall-e' || t.surface === 'wall-w' ? 'v' : 'u';
+}
+
+const pendantOn = (L, id) => L.lights.some(l => l.track === id && variantByCode(l.code)?.family.type === 'pendant');
+
+// Move a track so its centre is at (u, v) on `surface` (mm, that surface's coordinates).
+// A joined track stays on its surface and takes its whole shape with it (moveShape).
+export function moveTrackTo(L, id, surface, u, v) {
+  const t = L.tracks.find(x => x.id === id);
+  if (!t || !SURFACES.includes(surface) || !Number.isFinite(u) || !Number.isFinite(v)) return { layout: L, notice: null };
+  if (surface !== t.surface) {
+    if (isLinked(L, t)) return { layout: L, notice: NOTICES.linked };
+    if (surface !== 'ceiling' && t.type === 'M7H') return { layout: L, notice: NOTICES.hanging };
+    if (surface !== 'ceiling' && pendantOn(L, id)) return { layout: L, notice: NOTICES.pendant };
+  } else if (isLinked(L, t)) {
+    const c = centreOf(t);
+    return { layout: moveShape(L, id, u - c.u, v - c.v), notice: null };
+  }
+  return relocate(L, t, surface, axisOn(t, surface), u, v);
+}
+
+// Each surface's u and v as room directions (x along the length, y across, z up), and the
+// direction it faces. Matches pointOf.
+const FRAME = {
+  ceiling: { u: ['x', 1], v: ['y', 1], normal: 'z' },
+  'wall-n': { u: ['x', 1], v: ['z', 1], normal: 'y' },
+  'wall-e': { u: ['y', 1], v: ['z', 1], normal: 'x' },
+  'wall-s': { u: ['x', -1], v: ['z', 1], normal: 'y' },
+  'wall-w': { u: ['y', -1], v: ['z', 1], normal: 'x' },
+};
+
+// Move the whole joined shape a track belongs to by (du, dv) mm on that track's surface. Pieces on
+// other surfaces (ceiling to wall) move with it, so the step keeps only the directions every piece
+// can slide in. The step is cut short where any piece would pass a wall clearance it now keeps.
+export function moveShape(L, id, du, dv) {
+  const t = L.tracks.find(x => x.id === id);
+  if (!t || !Number.isFinite(du) || !Number.isFinite(dv)) return L;
+  const ids = new Set(runs(L).find(g => g.includes(id)));
+  const shape = L.tracks.filter(x => ids.has(x.id));
+  const f = FRAME[t.surface];
+  const d = { x: 0, y: 0, z: 0 };
+  d[f.u[0]] += du * f.u[1];
+  d[f.v[0]] += dv * f.v[1];
+  for (const x of shape) d[FRAME[x.surface].normal] = 0;
+  const lo = { x: -Infinity, y: -Infinity, z: -Infinity }, hi = { x: Infinity, y: Infinity, z: Infinity };
+  for (const x of shape) {
+    const size = surfaceSize(L, x.surface);
+    for (const k of ['u', 'v']) {
+      const [dim, sign] = FRAME[x.surface][k];
+      const start = x[k], end = start + (x.axis === k ? x.lengthMm : 0);
+      const a = Math.min(0, CLEAR_WALL_MM - start), b = Math.max(0, size[k] - CLEAR_WALL_MM - end);
+      lo[dim] = Math.max(lo[dim], sign > 0 ? a : -b);
+      hi[dim] = Math.min(hi[dim], sign > 0 ? b : -a);
+    }
+  }
+  for (const k of ['x', 'y', 'z']) d[k] = clamp(d[k], lo[k], hi[k]);
+  if (!d.x && !d.y && !d.z) return L;
+  return {
+    ...L,
+    tracks: L.tracks.map(x => {
+      if (!ids.has(x.id)) return x;
+      const g = FRAME[x.surface];
+      return { ...x, u: Math.round(x.u + d[g.u[0]] * g.u[1]), v: Math.round(x.v + d[g.v[0]] * g.v[1]) };
+    }),
+  };
+}
+
+// Why a light cannot go on a track (null: it can).
+export function lightRefusal(L, trackId, code) {
+  const found = variantByCode(code);
+  const t = L.tracks.find(x => x.id === trackId);
+  if (!found || !t) return NOTICES.unknown;
+  if (found.family.type === 'pendant' && t.surface !== 'ceiling') return NOTICES.pendant;
+  if (!found.family.compat.includes(t.type)) return NOTICES.noFit;
+  return null;
+}
+
+// A light dropped on a track at `offsetMm` (the nearest free spot); refused with a notice.
+export function addLightAt(L, trackId, code, finish, offsetMm) {
+  const notice = lightRefusal(L, trackId, code);
+  if (notice) return { layout: L, id: null, notice };
+  const r = addLight(L, trackId, code, finish);
+  return { layout: Number.isFinite(offsetMm) ? moveLight(r.layout, r.id, offsetMm) : r.layout, id: r.id, notice: null };
+}
+
+const isWhite = f => /white/i.test(f?.name ?? '');
+
+// A light dropped on bare ceiling or wall: a new 1 m surface track centred there (along the room's
+// length on the ceiling, flat on a wall) with the light in its middle. The track is black, or white
+// when the light is chosen in white; with no finish chosen the light matches the black track.
+export function dropLight(L, surface, u, v, code, finish) {
+  const found = variantByCode(code);
+  if (!found || !SURFACES.includes(surface)) return { layout: L, notice: NOTICES.unknown };
+  if (found.family.type === 'pendant' && surface !== 'ceiling') return { layout: L, notice: NOTICES.pendant };
+  if (!longestFit(L, surface, 'u')) return { layout: L, notice: NOTICES.noRoom };
+  const finishes = found.variant.finishes;
+  const chosen = finishes.find(f => f.code === finish);
+  const white = isWhite(chosen);
+  const lightFinish = chosen?.code ?? finishes.find(f => /^(matte )?black$/i.test(f.name))?.code ?? finishes[0].code;
+  const type = found.family.compat.includes('M7A') ? 'M7A' : found.family.compat[0];
+  const made = addTrack(L, { surface, type, lengthMm: MIN_TRACK_MM, finish: white ? 'F04' : 'F09' });
+  const pos = placeCentred(made.layout, surface, 'u', MIN_TRACK_MM, u, v);
+  const layout = { ...made.layout, tracks: made.layout.tracks.map(t => (t.id === made.id ? { ...t, axis: 'u', ...pos } : t)) };
+  const r = addLightAt(layout, made.id, code, lightFinish, MIN_TRACK_MM / 2);
+  return { layout: r.layout, trackId: made.id, lightId: r.id, notice: NOTICES.newTrack };
+}
+
+// ---- Share link: base64url JSON with short keys, v: 6 ----
+
+function toBase64Url(text) {
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function fromBase64Url(str) {
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/');
+  const bin = atob(b64 + '='.repeat((4 - (b64.length % 4)) % 4));
+  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+
+export function encodeLayout(L) {
+  const r = L.room;
+  return toBase64Url(JSON.stringify({
+    v: 6,
+    r: [r.key, r.length, r.width, r.height, r.ceiling, r.walls, r.openings.map(o => [o.wall, o.u0, o.u1, o.v0, o.v1])],
+    t: L.tracks.map(t => [t.id, t.surface, t.type, t.finish, t.u, t.v, t.axis, t.lengthMm, t.dropMm,
+      t.links.map(k => [k.to, k.end, k.corner])]),
+    l: L.lights.map(l => [l.id, l.track, l.offsetMm, l.code, l.finish, l.aim, l.tiltDeg, l.dropMm ?? null]),
+  }));
+}
+
+const BROKEN = 'This link could not be opened, so the room starts empty.';
+const DROPPED = 'Some parts of this link are no longer available and were left out.';
+const num = x => (Number.isFinite(x) ? x : NaN);
+const ok = x => Number.isFinite(x);
+
+export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6] }) {
+  const empty = () => ({ layout: emptyLayout(fallback.key, fallback.sizeM), notice: BROKEN });
+  let p;
+  try { p = JSON.parse(fromBase64Url(String(str ?? ''))); } catch { return empty(); }
+  if (!p || p.v !== 6 || !Array.isArray(p.r) || !Array.isArray(p.t) || !Array.isArray(p.l)) return empty();
+  const [key, length, width, height, ceiling, walls, openings] = p.r;
+  if (typeof key !== 'string' || ![length, width, height].every(x => ok(x) && x > 0)) return empty();
+  let dropped = false;
+  const room = { key, length, width, height,
+    ceiling: ['plasterboard', 'concrete', 'timber'].includes(ceiling) ? ceiling : 'plasterboard',
+    walls: ['plasterboard', 'masonry'].includes(walls) ? walls : 'plasterboard',
+    openings: [] };
+  for (const o of Array.isArray(openings) ? openings : []) {
+    const [wall, u0, u1, v0, v1] = Array.isArray(o) ? o : [];
+    if (['n', 'e', 's', 'w'].includes(wall) && [u0, u1, v0, v1].every(ok) && u0 >= 0 && v0 >= 0
+        && u0 < u1 && v0 < v1) room.openings.push({ wall, u0, u1, v0, v1 });
+    else dropped = true;
+  }
+  const tracks = [];
+  for (const t of p.t) {
+    const [id, surface, type, finish, u, v, axis, lengthMm, dropMm, links] = Array.isArray(t) ? t : [];
+    if (typeof id !== 'string' || !SURFACES.includes(surface) || !TRACK_TYPES.includes(type)
+        || !['u', 'v'].includes(axis) || ![u, v, lengthMm].every(ok) || tracks.some(x => x.id === id)) {
+      dropped = true; continue;
+    }
+    const finishes = TRACKS.find(s => s.type === type).finishes;
+    const finishOk = finishes.some(f => f.code === finish);
+    const dropOk = type !== 'M7H' || (ok(dropMm) && dropMm >= 0);
+    if (!finishOk || !dropOk) dropped = true;
+    tracks.push({ id, surface, type, finish: finishOk ? finish : finishes[0].code, u, v, axis,
+      lengthMm: roundLength(lengthMm), dropMm: type !== 'M7H' ? 0 : dropOk ? dropMm : DEFAULT_DROP_MM,
+      links: Array.isArray(links) ? links : [] });
+  }
+  const ids = new Set(tracks.map(t => t.id));
+  for (const t of tracks) {
+    const links = t.links.filter(k => Array.isArray(k) && ids.has(k[0]) && k[0] !== t.id
+        && ['start', 'end'].includes(k[1]) && ['cornerFlat', 'cornerCeilingWall', 'cornerOutside'].includes(k[2]));
+    if (links.length !== t.links.length) dropped = true;
+    t.links = links.map(([to, end, corner]) => ({ to, end, corner }));
+  }
+  const lights = [];
+  for (const l of p.l) {
+    const [id, track, offsetMm, code, finish, aim, tiltDeg, dropMm] = Array.isArray(l) ? l : [];
+    const found = variantByCode(code);
+    if (typeof id !== 'string' || !ids.has(track) || !found || !ok(offsetMm) || lights.some(x => x.id === id)) {
+      dropped = true; continue;
+    }
+    const finishOk = found.variant.finishes.some(f => f.code === finish);
+    if (!finishOk) dropped = true;
+    const light = { id, track, offsetMm, family: found.family.id, code,
+      finish: finishOk ? finish : found.variant.finishes[0].code,
+      aim: aim === 'wall' ? 'wall' : 'down', tiltDeg: ok(tiltDeg) ? tiltDeg : 0 };
+    if (isPendant(found)) {
+      // A link without drops (older core links) takes the default quietly; a bad one is fixed with a notice.
+      const v = found.variant;
+      if (dropMm === undefined || dropMm === null) light.dropMm = defaultDrop({ room }, tracks.find(t => t.id === track), v);
+      else if (!ok(dropMm)) { dropped = true; light.dropMm = defaultDrop({ room }, tracks.find(t => t.id === track), v); }
+      else { light.dropMm = clampDrop(v, dropMm); if (light.dropMm !== dropMm) dropped = true; }
+    }
+    lights.push(light);
+  }
+  return { layout: { v: 6, room, tracks, lights }, notice: dropped ? DROPPED : null };
+}

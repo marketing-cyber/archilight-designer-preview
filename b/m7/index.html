@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="description" content="Plan an M7 track lighting system for your room.">
+<title>Your M7 lighting plan | Archilight</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Italiana&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="b.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header><a class="brand" href="./">ARCHILIGHT<span>M7 room planner</span></a><span class="build">Version B · R10.1</span></header>
+<nav aria-label="Planning steps" id="steps"></nav>
+<main>
+<section class="preview" aria-label="Your room preview"><div class="preview-top"><span id="room-caption">Your room, in 3D</span><span class="preview-tools"><button id="day-evening" aria-label="Evening lighting" aria-pressed="false">Day</button><button id="undo" disabled aria-label="Undo the last change">↶ Undo</button><button id="reset-view">Centre</button></span></div><button id="issue-count" type="button" aria-controls="warnings">No checks needed</button><div id="scene"></div><button id="centre-chip" hidden>Centre</button><div id="item-toolbar" role="toolbar" aria-label="Selected item" hidden></div><p id="scene-help">Drag to look around. Scroll or pinch to zoom.</p><div id="scene-status" role="status"></div></section>
+<section class="workspace"><div class="eyebrow" id="step-count"></div><h1 id="heading"></h1><p id="link-notice" role="status"></p><div id="panel"></div><p id="notice" role="status"></p><aside id="warnings" aria-label="Things to check"></aside></section>
+</main>
+<footer><button id="back">Back</button><span id="progress"></span><button class="primary" id="next">Next</button></footer>
+<script type="module" src="js/app.js"></script>
+</body></html>
