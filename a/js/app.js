@@ -605,6 +605,7 @@ function renderBars() {
   $('#edit-room').setAttribute('aria-expanded', String(app.roomOpen));
   $('#view-3d').setAttribute('aria-pressed', String(app.viewMode === 'room'));
   $('#view-top').setAttribute('aria-pressed', String(app.viewMode === 'top'));
+  $('#view-move').setAttribute('aria-pressed', String(Boolean(app.moveMode)));
 }
 
 function setTab(tab, { focus = false } = {}) {
@@ -722,9 +723,11 @@ async function ensure3d() {
         else if (ref) select({ type: ref.type === 'track-end' ? 'track' : ref.type, id: ref.id });
       },
     });
+    // Say once, on the first open, how to turn and slide the room (gone with the next change or pick).
+    if (!app.hint && !app.live) { app.hint = { text: MOVE_HINT() }; renderHint(); }
   } catch {
     app.view3dFailed = true;
-    for (const id of ['reset-view', 'view-3d', 'view-top', 'zoom-in', 'zoom-out']) $(`#${id}`).disabled = true;
+    for (const id of ['reset-view', 'view-3d', 'view-top', 'view-move', 'zoom-in', 'zoom-out']) $(`#${id}`).disabled = true;
     $('#view3d').innerHTML = '<p class="notice">This browser couldn’t start the 3D view (it needs WebGL). You can still plan with the lists.</p>';
   }
 }
@@ -784,6 +787,9 @@ async function renderStage() {
   draw3d();
 }
 
+const MOVE_HINT = () => (matchMedia('(pointer: coarse)').matches
+  ? 'One finger turns the room. Two fingers, or Move below, slide it.'
+  : 'Drag to turn the room. Right-drag, or Move below, slides it.');
 const CLOSE_HINT = () => `${matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} a track to see its lights up close.`;
 
 function select(ref) {
@@ -1062,6 +1068,12 @@ function init() {
   $('#reset-view').addEventListener('click', () => app.view3d?.resetView({ ease: true }));
   $('#view-3d').addEventListener('click', () => setViewMode('room'));
   $('#view-top').addEventListener('click', () => setViewMode('top'));
+  $('#view-move').addEventListener('click', () => {
+    app.moveMode = !app.moveMode;
+    app.view3d?.setMoveMode(app.moveMode);
+    if (app.hint?.text === MOVE_HINT()) app.hint = null;
+    renderBars(); renderHint();
+  });
   $('#zoom-in').addEventListener('click', () => app.view3d?.zoomBy(0.8));
   $('#zoom-out').addEventListener('click', () => app.view3d?.zoomBy(1.25));
   $('#edit-room').addEventListener('click', () => setRoomOpen(!app.roomOpen));

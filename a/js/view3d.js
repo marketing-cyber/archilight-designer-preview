@@ -186,6 +186,17 @@ export class View3D {
     if (from) this.glide(from, this.pose());
   }
 
+  // Move on: a left drag (one finger) slides the room and a right drag (Shift + drag) turns it.
+  // Off: the usual way round. Either way the room stays in view (keepInRoom).
+  setMoveMode(on) {
+    const c = this.controls;
+    this.moveMode = Boolean(on);
+    c.mouseButtons.LEFT = on ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    c.mouseButtons.RIGHT = on ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
+    c.touches.ONE = on ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    this.renderer.domElement.style.cursor = on ? 'grab' : '';
+  }
+
   setMode(mode, { ease = true } = {}) {
     this.mode = mode === 'top' ? 'top' : 'room';
     if (this.input) this.resetView({ ease });

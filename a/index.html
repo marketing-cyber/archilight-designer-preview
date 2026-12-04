@@ -14,7 +14,7 @@
 // through the import map), styles.css and app.js load with ?v=BUILD, so a browser never mixes
 // new and old files. MODULES must list every file in js/ (a local test checks it).
 (function () {
-  var BUILD = '2026-12-04a';
+  var BUILD = '2026-12-04b';
   var MODULES = ['aim', 'app', 'beams', 'calc', 'camera', 'catalog', 'data', 'decor-data', 'decor', 'furniture', 'ies-data', 'ies', 'ieslight', 'inroom', 'interior', 'model-data', 'models-files', 'models', 'plan', 'rooms', 'schedule', 'scheme', 'state', 'thumbs', 'tracks', 'view3d', 'wash'];
   var M7 = ['bom', 'catalog', 'constants', 'drawings', 'icons', 'layout', 'light', 'models3d', 'photos', 'markers', 'popover', 'rules', 'shapes', 'view'];
   var imports = {
@@ -72,6 +72,7 @@
       <button type="button" class="bar-btn" id="view-3d" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg><span>3D view</span></button>
       <button type="button" class="bar-btn" id="view-top" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12h16M12 4v16"/></svg><span>Top view</span></button>
       <button type="button" class="bar-btn" id="reset-view" title="Show the whole room (or double-click the background)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M9 9h6v6H9z"/></svg><span>Centre</span></button>
+      <button type="button" class="bar-btn" id="view-move" aria-pressed="false" title="Drag to slide the room instead of turning it"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg><span>Move</span></button>
         <span class="bar-sep" aria-hidden="true"></span>
       <button type="button" class="bar-btn" id="lights" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17v-2a6 6 0 1 1 6 0v2M9 17h6M9 20h6M11 23h2"/></svg><span>Lights</span></button>
       <button type="button" class="bar-btn" id="day" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg><span>Daylight</span></button>
