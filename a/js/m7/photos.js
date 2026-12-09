@@ -332,4 +332,11 @@ export function photoFor(codeOrModel, finish) {
   }
   return null;
 }
+// Card photo: the whole product with its track adapter on top (assets/m7/photos-full/, made by
+// tools/m7_full_photos.py). In-track linears are their own bar, so they keep the plain photo.
+export function cardPhotoFor(codeOrModel, finish) {
+  const url = photoFor(codeOrModel, finish);
+  const family = FAMILIES.find(f => f.id === codeOrModel || f.variants.some(v => v.model === codeOrModel || v.code === codeOrModel));
+  return url && family && family.type !== 'linear' ? url.replace('assets/m7/photos/', 'assets/m7/photos-full/') : url;
+}
 export function moodFor(familyId) { return MOOD_PHOTOS[familyId] ?? null; }

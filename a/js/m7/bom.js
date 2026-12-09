@@ -3,6 +3,8 @@
 import { TRACKS, ACCESSORIES, variantByCode } from './catalog.js';
 import { trackPieces, buyNote, runs, linkedEnds, pointOf, metres, roundLength } from './layout.js';
 import { FEED_MAX_W, SUPPLY_HEADROOM, SUPPLY_SIZES_W } from './constants.js';
+import { curveByKey, curvePart } from './curves.js';
+import { isStand, soarByModel, SOAR_BASES, SOAR_FINISHES } from './soar.js';
 
 export { runs } from './layout.js';
 
@@ -22,7 +24,7 @@ function jointKey(L, t, k) {
   const other = L.tracks.find(x => x.id === k.to);
   if (!other || other.id === t.id) return null;
   const at = pointOf(L, t, k.end);
-  const otherEnd = dist(pointOf(L, other, 'start'), at) <= dist(pointOf(L, other, 'end'), at) ? 'start' : 'end';
+  const otherEnd = k.toEnd ?? (dist(pointOf(L, other, 'start'), at) <= dist(pointOf(L, other, 'end'), at) ? 'start' : 'end');
   return [`${t.id}:${k.end}`, `${other.id}:${otherEnd}`].sort().join('|');
 }
 
@@ -52,8 +54,17 @@ export function partsList(L) {
     add('light', l.code, name, 'Light on the track', true);
   }
 
+  // A Soar floor lamp is one product: pole, base, track and its own mains power supply.
+  for (const t of L.tracks.filter(isStand)) {
+    const s = soarByModel(t.stand.model);
+    const finish = SOAR_FINISHES.find(f => f.code === t.finish)?.name.toLowerCase();
+    add('light', null, `Soar floor lamp ${s.model}, ${SOAR_BASES[s.base].name.toLowerCase()}, ${(s.heightMm / 1000).toFixed(2)} m${finish ? `, ${finish}` : ''}`,
+      `Floor lamp with a track for heads and its own power supply (order code ${TBC})`, true);
+  }
+
   for (const run of runs(L)) {
     const tracks = run.map(id => L.tracks.find(t => t.id === id));
+    if (tracks.some(isStand)) continue;
     const type = tracks[0].type;
     let watts = 0;
     for (const t of tracks) {
@@ -77,6 +88,15 @@ export function partsList(L) {
         const key = jointKey(L, t, k);
         if (!key || corners.has(key)) continue;
         corners.add(key);
+        if (k.corner === 'curve') {
+          // A ready-made curve (a side step is two 45-degree pieces), joined at each end of each piece.
+          const c = curveByKey(k.curve), part = c && curvePart(t.type, c.piece);
+          if (!part) continue;
+          add('corner', part.code, `${part.name}${finish ? `, ${finish}` : ''}`, 'Turns the track in a smooth curve', true, c.count);
+          for (const role of ['joint']) addPart('joint', byRole(t.type, role), 'Holds a curved piece to the track', c.count + 1);
+          addPart('joint', byUse(t.type, 'joint'), 'Carries power across each joint', c.count + 1);
+          continue;
+        }
         addPart('corner', byRole(t.type, k.corner), 'Joins two tracks at a corner');
         addPart('corner', byUse(t.type, 'corner'), 'Carries power around each corner');
       }

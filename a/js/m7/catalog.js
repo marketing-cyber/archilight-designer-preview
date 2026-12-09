@@ -1,9 +1,14 @@
 // 2026 M7 Micro 48V catalogue. Millimetres throughout.
+import { SOAR_FINISHES } from './soar.js';
 // Printed page references and extraction conventions: review/v6/DATA-NOTES.md.
 const ALL = ['M7A', 'M7E', 'M7T', 'M7H'];
 const AH = ['M7A', 'M7H'];
 const finishes = pairs => pairs.map(([code, name]) => ({ code, name }));
 const TRACK_FINISHES = finishes([['F04','White'], ['F09','Black']]);
+// Special track finishes (printed pages 31-32): M7A and M7H only; Chrome on M7A only.
+const SPECIAL = (chrome) => finishes([['Y18','Brushed Gold'], ['Y16','Brushed Champagne'], ...(chrome ? [['Y08','Chrome']] : []),
+  ['Y07','Brushed Anthracite'], ['Y10','Brushed Silver']]).map(f => ({ ...f, special: true }));
+const TRACK_FINISHES_BY_TYPE = { M7A: [...TRACK_FINISHES, ...SPECIAL(true)], M7H: [...TRACK_FINISHES, ...SPECIAL(false)] };
 const METALS = [['Y14','Brushed Bronze'], ['Y12','Brushed Copper'], ['Y15','Brushed Steel'], ['Y13','Brushed Anthracite']];
 const MATTE = finishes([['Q01','Matte White'], ['Q03','Matte Black'], ...METALS]);
 const WHITE = finishes([['F04','White'], ['F05','Black'], ...METALS]);
@@ -13,11 +18,13 @@ export const TRACKS = [
   ['M7A','surface',13,20], ['M7E','recessed',45,21],
   ['M7T','recessed',44,21], ['M7H','suspended',13,50],
 ].map(([type,mounting,w,h]) => ({
-  type, mounting, profile:{w,h}, finishes:TRACK_FINISHES,
+  type, mounting, profile:{w,h}, finishes:TRACK_FINISHES_BY_TYPE[type] ?? TRACK_FINISHES,
   pieces:[10,20,30].map(n => ({model:`M07${type.at(-1)}${n}`, code:`17.M07${type.at(-1)}${n}000`, lengthMm:n*100})),
 }));
 // Real catalogue option, outside the configurator's 0.1 m layout policy.
 TRACKS[3].pieces.push({model:'M07H14',code:'17.M07H14000',lengthMm:1400});
+// The Soar floor lamp's own track up its pole (soar.js): no pieces to buy, the lamp's two finishes.
+TRACKS.push({ type:'M7O', mounting:'stand', profile:{w:13,h:20}, finishes:SOAR_FINISHES, pieces:[] });
 const accessory = (model,code,name,role,tracks,confirmed=true,note=null,extra={}) => ({model,code,name,role,tracks,confirmed,note,...extra});
 const AET = ['M7A','M7E','M7T'];
 export const ACCESSORIES = [

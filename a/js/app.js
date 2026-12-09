@@ -9,10 +9,12 @@ import { DISTRIBUTOR, ENQUIRY_URL } from './schedule.js';
 import { encodeState, decodeState } from './state.js';
 import { removeLight, removeTrack, surfaceSize, metres, runs } from './m7/layout.js';
 import { grow, growOptions, GROW_STEP_MM } from './m7/grow.js';
+import { CURVES, CURVE_TYPES, DEFAULT_CURVE, curvePath } from './m7/curves.js';
 import { check } from './m7/rules.js';
-import { variantByCode } from './m7/catalog.js';
-import { photoFor, moodFor } from './m7/photos.js';
+import { variantByCode, TRACKS as M7TRACKS } from './m7/catalog.js';
+import { photoFor, cardPhotoFor, moodFor } from './m7/photos.js';
 import { MOUNT_CARDS, SHAPE_CARDS, mountDrawing, shapeDrawing } from './m7/drawings.js';
+import { SOAR_BASES, SOAR_HEIGHTS, soarByModel, soarOf, isStand, addStand, setStandModel } from './m7/soar.js';
 import { icon, iconButton, roomPicture, ROOM_WORDS } from './m7/icons.js';
 import { infoButton, initPopovers } from './m7/popover.js';
 
@@ -32,6 +34,8 @@ const app = {
   hint: null, live: null, colours: false, card: null, suppressClick: false, closeHinted: false,
   // The panel: Add or List tab; the Add tab's category (null: Tracks while the room has none, else Spot).
   tab: 'add', cat: null, roomOpen: false, viewMode: 'room', resultsKey: '',
+  // Which curve the Curve keys add (js/m7/curves.js); chosen on the track card while an end is picked.
+  curve: DEFAULT_CURVE,
 };
 
 function exists(ref) {
@@ -117,6 +121,17 @@ function addTrack(shape = 'straight') {
   return toast(`${shape === 'straight' ? 'Track' : name} added.`);
 }
 
+// A tap on the Soar card: a floor lamp (round base, 2.31 m, black) by the back wall, picked.
+function addFloorLamp() {
+  const r = addStand(app.state, 'SR0101');
+  if (!r.id) return undefined;
+  app.selected = { type: 'track', id: r.id };
+  app.focus = r.id;
+  app.focusZoom = null;
+  commit(r.layout, [], { hint: { text: 'Floor lamp added. Drag it across the floor, then add heads to its track.' } });
+  return toast('Floor lamp added.');
+}
+
 // A track is all its joined pieces: removing it removes them all, with their lights.
 const removeRun = (L, id) => T.runOf(L, id).reduce((M, x) => removeTrack(M, x), L);
 
@@ -149,7 +164,7 @@ function removeRow(key) {
 function render() { keepFocus(() => { renderSpace(); renderShop(); }); renderStage(); }
 
 // Rendering replaces controls: give focus back to the same control, found by its data-* identity.
-const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id'];
+const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight'];
 function keepFocus(fn) {
   const el = document.activeElement;
   const scope = el && el !== document.body && el.closest('#shop, #stage-editor, #stage-tools, #room-sheet');
@@ -209,16 +224,43 @@ function setSize(field, value) {
 
 // Step 2: the tracks in the room, the selected one's settings, and "Add a track".
 // Track numbers count runs (joined pieces are one track).
-const trackNo = (L, id) => `Track ${T.runNo(L, id)}`;
-const FINISH_WORD = { F09: 'Black', F04: 'White' };
+const trackNo = (L, id) => `${isStand(L.tracks.find((t) => t.id === id)) ? 'Floor lamp' : 'Track'} ${T.runNo(L, id)}`;
+// A track type's colours: White and Black, and for M7A / M7H the special brushed and chrome finishes.
+const trackFinishes = (type) => M7TRACKS.find((s) => s.type === type)?.finishes ?? [];
+const FINISH_WORD = Object.fromEntries(M7TRACKS.flatMap((s) => s.finishes.map((f) => [f.code, f.name])));
 const finishDot = (c, name = FINISH_WORD[c] || c) => `<span class="swatch dot" style="background:${C.swatch(c)}" role="img" aria-label="${esc(name)}" title="${esc(name)}"></span>`;
 const MOUNT_INFO = () => popText(...MOUNT_CARDS.map((c) => `<b>${esc(c.name)}</b>: ${esc(c.line.toLowerCase())}.`));
 
 // The picked track's card. A run of joined pieces is one track: its name and total length, its fitting
 // on every piece; its length and place change with the keys at an end, so those fields are left out.
 const RUN_KEYS_LINE = 'Use the keys at an end to make it longer, shorter or turn it.';
+// A Soar floor lamp picked: its base and height, as pictures and two sizes.
+function standEditor(t) {
+  const L = app.state, s = soarByModel(t.stand.model);
+  const issues = check(L).filter((i) => i.where.track === t.id && !i.where.light);
+  const bases = Object.entries(SOAR_BASES).map(([k, b]) => {
+    const m = soarOf(k, s.heightMm), on = k === s.base;
+    return `<button type="button" class="pick-card${on ? ' is-chosen' : ''}" data-track="${t.id}" data-stand-base="${m.model}" aria-pressed="${on}" title="${esc(b.line)}">${on ? `<span class="result-marker">${icon('check')}</span>` : ''}<img class="drawing" src="assets/m7/soar/soar-${k}.webp" alt=""><span class="pick-name">${esc(b.name)}</span></button>`;
+  }).join('');
+  const heights = SOAR_HEIGHTS.map((h) => {
+    const m = soarOf(s.base, h), on = h === s.heightMm;
+    return `<button type="button" class="chip" data-track="${t.id}" data-stand-height="${m.model}" aria-pressed="${on}">${(h / 1000).toFixed(2)} m</button>`;
+  }).join('');
+  return `<div class="editor track-editor stand-editor" role="group" aria-label="${esc(`Selected: ${T.trackName(t)}`)}">
+    <p class="editor-name"><span class="track-no" aria-hidden="true">${T.runNo(L, t.id)}</span>${esc(trackNo(L, t.id))} ${finishDot(t.finish)}</p>
+    <p class="muted small">Soar ${esc(s.model)} · track ${metres(t.lengthMm)} m up the pole · plugs into a wall socket</p>
+    <div class="pick-label"><span id="stand-base">Base</span></div>
+    <div class="pick-cards" role="group" aria-labelledby="stand-base">${bases}</div>
+    <div class="pick-label"><span id="stand-height">Height</span></div>
+    <div class="chips" role="group" aria-labelledby="stand-height">${heights}</div>
+    ${issues.map((i) => `<p class="warning ${i.severity}">${esc(i.message)}</p>`).join('')}
+    <div class="actions">${L.lights.filter((l) => l.track === t.id).length > 1 ? `<button type="button" class="with-icon" data-track="${t.id}" data-action="space-evenly" title="Space the heads evenly">${icon('even')}<span>Space evenly</span></button>` : ''}<button type="button" data-action="deselect">Done</button></div>
+  </div>`;
+}
+
 function trackEditor(t) {
   const L = app.state;
+  if (isStand(t)) return standEditor(t);
   const run = T.isRun(L, t.id), ids = T.runOf(L, t.id);
   const name = T.runName(L, t.id);
   const issues = check(L).filter((i) => ids.includes(i.where.track) && !i.where.light);
@@ -227,9 +269,27 @@ function trackEditor(t) {
     ${run ? `<p class="muted small run-name">${esc(name)}</p>` : ''}
     ${mountCards(t.type, `data-track="${t.id}" data-mount`, 'Fitting', 'edit-mount', (type) => T.runMountWhyNot(L, t.id, type))}
     ${run ? `<p class="run-keys">${esc(RUN_KEYS_LINE)}</p>${dropField(t)}` : pieceFields(L, t)}
+    ${app.selected?.end && CURVE_TYPES.includes(t.type) ? curveCards() : ''}
     ${issues.map((i) => `<p class="warning ${i.severity}">${esc(i.message)}</p>`).join('')}
     <div class="actions">${L.lights.filter((l) => l.track === t.id).length > 1 ? `<button type="button" class="with-icon" data-track="${t.id}" data-action="space-evenly" title="Space the lights evenly">${icon('even')}<span>Space evenly</span></button>` : ''}<button type="button" data-action="deselect">Done</button></div>
   </div>`;
+}
+
+// The curve the Curve keys add, as small drawings of the catalogue shapes (seen turning left).
+const curveDrawing = (c) => {
+  const p = curvePath(c, { u: 0, v: 0 }, { u: 0, v: -1 }, { u: -1, v: 0 }).points;
+  const us = p.map((q) => q.u), vs = p.map((q) => q.v);
+  const [u0, u1, v0, v1] = [Math.min(...us), Math.max(...us), Math.min(...vs), Math.max(...vs)];
+  const k = 28 / Math.max(u1 - u0, v1 - v0);
+  const pts = p.map((q) => `${(24 + (q.u - (u0 + u1) / 2) * k).toFixed(1)},${(18 + (q.v - (v0 + v1) / 2) * k).toFixed(1)}`).join(' ');
+  return `<svg class="drawing" viewBox="0 0 48 36" aria-hidden="true" focusable="false"><polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+};
+function curveCards() {
+  return `<div class="pick-label"><span id="curve-pick">Curve</span></div>
+    <div class="pick-cards curve-cards" role="group" aria-labelledby="curve-pick">${CURVES.map((c) => {
+      const on = c.key === app.curve;
+      return `<button type="button" class="pick-card${on ? ' is-chosen' : ''}" data-curve="${c.key}" aria-pressed="${on}" title="${esc(c.line)}">${on ? `<span class="result-marker">${icon('check')}</span>` : ''}${curveDrawing(c)}<span class="pick-name">${esc(c.name)}</span></button>`;
+    }).join('')}</div>`;
 }
 
 // A hanging track's drop (on a run: every piece, see onChange).
@@ -278,8 +338,9 @@ const TYPE_ICON = {
 };
 const typeIcon = (type) => `<svg class="type-icon" viewBox="0 0 64 64" aria-hidden="true" focusable="false">${TYPE_ICON[type] || TYPE_ICON.other}</svg>`;
 // The catalogue photo of a model (in that finish when the catalogue shows it), else the drawing.
-const pic = (model, finish, type) => {
-  const url = photoFor(model, finish);
+// full: the card photo with the track adapter (Add cards); else the light alone, larger.
+const pic = (model, finish, type, full = false) => {
+  const url = (full ? cardPhotoFor : photoFor)(model, finish);
   return url ? `<img src="${esc(url)}" alt="" loading="lazy" decoding="async">` : typeIcon(type);
 };
 
@@ -298,13 +359,13 @@ function resultCard(e, inRoom) {
     e.code ? 'Drag it into the room, or tap to add it.' : 'Cannot be added until its order code is confirmed.');
   return `<div class="result-wrap"><button type="button" class="result${inRoom ? ' is-in-room' : ''}${e.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(e.code || '')}"${e.code ? ` data-drag-code="${esc(e.code)}" data-drag-name="${esc(e.name)}"` : ''} aria-label="${esc(`${e.name}, ${C.TYPES[e.type]}, ${wattRange(e.watts)}${inRoom ? ', in the room' : ''}${e.code ? '' : ', order code to be confirmed'}`)}">
       ${inRoom ? `<span class="result-marker">${ICON.check}</span>` : ''}
-      <span class="result-photo">${pic(e.model, null, e.type)}</span>
+      <span class="result-photo">${pic(e.model, null, e.type, true)}</span>
       <span class="result-text"><span class="result-name">${esc(e.name)}</span><small>${wattRange(e.watts)}</small></span>
     </button>${infoButton(`light-${e.id}`, `About ${e.name}`, facts, { cls: 'result-info' })}</div>`;
 }
 
 // The Add tab's categories: tracks first (an empty room needs one), then the light types.
-const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear', 'Linear', 'linear'], ['pendant', 'Pendant', 'pendant'], ['wallwasher', 'Wall wash', 'wallwasher'], ['other', 'Other', 'other']];
+const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear', 'Linear', 'linear'], ['pendant', 'Pendant', 'pendant'], ['wallwasher', 'Wall wash', 'wallwasher'], ['other', 'Other', 'other'], ['floor', 'Floor lamp', 'floor']];
 const catNow = () => (app.query.trim() ? null : app.cat || (app.state.tracks.length ? 'spot' : 'tracks'));
 const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceiling-wall': '2 + 2 m' };
 const shapeHit = (c, q) => C.norm(q).split(' ').filter(Boolean).every((w) => C.norm(`${c.name} ${c.label} track tracks`).split(' ').some((t) => t.startsWith(w)));
@@ -322,13 +383,25 @@ function shapeCard(c) {
     </button>${infoButton(`shape-${c.shape}`, `About the ${name.toLowerCase()}`, info, { cls: 'result-info' })}</div>`;
 }
 
+// The Soar floor lamp in the Tracks category: a pole with its own track, standing on the floor.
+const soarHit = (q) => C.norm(q).split(' ').filter(Boolean).every((w) => C.norm('soar floor lamp standing pole stand').split(' ').some((t) => t.startsWith(w)));
+function soarCard() {
+  const info = popText('<b>Soar floor lamp</b>', 'A pole on a base with a track up its front for heads (spots and small lights). Its power supply is built in: it plugs into a wall socket.',
+    'Round, slim or square base; 1.81 or 2.31 m tall; matte white or black.', 'Order codes to be confirmed by Archilight.');
+  return `<div class="result-wrap"><button type="button" class="result track-card" data-add-stand="SR0101" aria-label="Add a Soar floor lamp">
+      <span class="result-photo"><img src="assets/m7/soar/soar-round.webp" alt="" loading="lazy" decoding="async"></span>
+      <span class="result-text"><span class="result-name">Soar</span><small>1.81 or 2.31 m</small></span>
+    </button>${infoButton('soar', 'About the Soar floor lamp', info, { cls: 'result-info' })}</div>`;
+}
+
 function renderResults() {
   const q = app.query.trim(), cat = catNow();
-  const shapes = cat === 'tracks' ? SHAPE_CARDS : q ? SHAPE_CARDS.filter((c) => shapeHit(c, q)) : [];
-  const lights = cat === 'tracks' ? [] : C.search(app.query, cat || 'all');
+  const shapes = cat === 'floor' ? [] : cat === 'tracks' ? SHAPE_CARDS : q ? SHAPE_CARDS.filter((c) => shapeHit(c, q)) : [];
+  const lights = cat === 'tracks' || cat === 'floor' ? [] : C.search(app.query, cat || 'all');
   const inRoom = C.inRoomIds(app.state);
   const key = `${q}|${cat}|${[...inRoom].join(',')}`;
-  const n = shapes.length + lights.length;
+  const soar = cat === 'floor' || (q && soarHit(q)) ? [soarCard()] : [];
+  const n = shapes.length + lights.length + soar.length;
   $('#search-status').textContent = q ? (n ? `${n} match${n === 1 ? '' : 'es'}.` : 'No match.') : '';
   if (key === app.resultsKey && $('#results').childElementCount) return;
   app.resultsKey = key;
@@ -337,7 +410,7 @@ function renderResults() {
     box.innerHTML = `<p class="muted empty-results">No match for “${esc(app.query)}”. <button type="button" class="link" data-action="clear-search">Show all</button></p>`;
     return;
   }
-  box.innerHTML = `<div class="card-grid">${shapes.map(shapeCard).join('')}${lights.map((e) => resultCard(e, inRoom.has(e.id))).join('')}</div>`;
+  box.innerHTML = `<div class="card-grid">${shapes.map(shapeCard).join('')}${soar.join('')}${lights.map((e) => resultCard(e, inRoom.has(e.id))).join('')}</div>`;
 }
 
 // The selected light, over the room: its name, codes, and its track.
@@ -400,8 +473,10 @@ const TOOL_ICON = {
   down: '<path d="M3 5h13v14"/><path d="M11 14l5 5 5-5"/>',
   up: '<path d="M8 21V7h12"/><path d="M16 3l4 4-4 4"/>',
   back: '<path d="M4 5v14"/><path d="M20 12H8"/><path d="M12 8l-4 4 4 4"/>',
+  'curve-left': '<path d="M17 21v-5a9 9 0 0 0-9-9H5"/><path d="M8 3 4 7l4 4"/>',
+  'curve-right': '<path d="M7 21v-5a9 9 0 0 1 9-9h3"/><path d="M16 3l4 4-4 4"/>',
 };
-const GROW_LABEL = { on: 'Straight on', left: 'Turn left', right: 'Turn right', down: 'Down the wall', up: 'Up to the ceiling', back: 'Shorter' };
+const GROW_LABEL = { on: 'Straight on', left: 'Turn left', right: 'Turn right', 'curve-left': 'Curve left', 'curve-right': 'Curve right', down: 'Down the wall', up: 'Up to the ceiling', back: 'Shorter' };
 const toolSvg = (key) => `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${TOOL_ICON[key]}</svg>`;
 const tool = (key, label, extra = '') => `<button type="button" class="tool" data-tool="${key}"${extra}>${toolSvg(key)}<span>${label}</span></button>`;
 // A direction key: dimmed, with the reason as its title, where that way does not fit.
@@ -413,10 +488,10 @@ function toolsHtml() {
   if (ref?.type === 'track') {
     const t = L.tracks.find((x) => x.id === ref.id);
     if (!t) return '';
-    const sw = [['F04', 'White'], ['F09', 'Black']].map(([c, n]) => `<button type="button" class="swatch" data-finish="${c}" data-track="${t.id}" aria-pressed="${t.finish === c}" title="${n}" aria-label="${n}" style="background:${C.swatch(c)}"></button>`).join('');
-    const keys = ref.end ? growOptions(L, t.id, ref.end).map(growKey).join('') : '';
+    const sw = trackFinishes(t.type).map(({ code: c, name: n }) => `<button type="button" class="swatch" data-finish="${c}" data-track="${t.id}" aria-pressed="${t.finish === c}" title="${n}" aria-label="${n}" style="background:${C.swatch(c)}"></button>`).join('');
+    const keys = ref.end ? growOptions(L, t.id, ref.end, { curve: app.curve }).map(growKey).join('') : '';
     // A run turns and grows with the keys at its ends: no Turn or Copy for it.
-    const lone = T.isRun(L, t.id) ? '' : `${tool('turn', 'Turn')}${tool('copy', 'Copy')}`;
+    const lone = T.isRun(L, t.id) ? '' : isStand(t) ? tool('copy', 'Copy') : `${tool('turn', 'Turn')}${tool('copy', 'Copy')}`;
     return { label: T.runName(L, t.id), keys, html: `${lone}${tool('colour', 'Colour', ` aria-expanded="${app.colours}"`)}${tool('remove', 'Remove')}`, sw };
   }
   if (ref?.type === 'light') {
@@ -454,21 +529,26 @@ function placeTools() {
   const box = $('.stage-view').getBoundingClientRect();
   if (!s) return;
   const w = el.offsetWidth, h = el.offsetHeight, gap = 14;
+  // Kept over the 3D picture itself (on a phone the stage box also holds the hint strip and the card).
+  const pic = app.view3d.renderer?.domElement?.getBoundingClientRect?.() ?? box;
+  const lo = Math.max(0, pic.top - box.top) + 8, hi = Math.min(box.height, pic.bottom - box.top) - 8;
   const x0 = s.x0 - box.left, x1 = s.x1 - box.left, y0 = s.y0 - box.top, y1 = s.y1 - box.top;
   let left = (x0 + x1) / 2 - w / 2, top;
-  if (y0 - h - gap >= 8) top = y0 - h - gap;                       // above it
-  else if (y1 + gap + h <= box.height - 8) top = y1 + gap;          // below it
+  if (y0 - h - gap >= lo) top = y0 - h - gap;                       // above it
+  else if (y1 + gap + h <= hi) top = y1 + gap;                      // below it
   else if (x1 + gap + w <= box.width - 8 || x0 - gap - w >= 8) {    // beside it
     top = (y0 + y1) / 2 - h / 2;
     left = x1 + gap + w <= box.width - 8 ? x1 + gap : x0 - gap - w;
-  } else top = (y0 + y1) / 2 > box.height / 2 ? 8 : box.height - h - 8; // no room: the edge further from it
+  } else top = (y0 + y1) / 2 > (lo + hi) / 2 ? lo : hi - h;        // no room: the edge further from it
   left = Math.min(Math.max(8, left), box.width - w - 8);
-  top = Math.min(Math.max(8, top), box.height - h - 8);
-  // Never over the hint pill: below it when they would meet.
+  top = Math.min(Math.max(lo, top), Math.max(lo, hi - h));
+  // Never over the hint pill: below it when they would meet (a pill inside the picture; on a phone the
+  // hint is a strip under it).
   const hint = $('#hint');
   if (hint && hint.textContent) {
     const hb = hint.getBoundingClientRect(), hl = hb.left - box.left, hr = hb.right - box.left, ht = hb.top - box.top, hbm = hb.bottom - box.top;
-    if (hb.height && left < hr && left + w > hl && top < hbm && top + h > ht) top = hbm + 8;
+    const inPic = hb.top >= pic.top - 1 && hb.bottom <= pic.bottom + 1;
+    if (hb.height && inPic && left < hr && left + w > hl && top < hbm && top + h > ht) top = hbm + 8;
   }
   el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
 }
@@ -478,6 +558,7 @@ function hintNow() {
   if (app.hint) return app.hint;
   const ref = app.selected;
   if (ref?.type === 'track' && ref.end) return { text: `Each key adds ${metres(GROW_STEP_MM)} m at this end, or takes it off.` };
+  if (ref?.type === 'track' && isStand(app.state.tracks.find((t) => t.id === ref.id))) return { text: 'Drag the lamp across the floor. Add heads to its track from the Add list.' };
   if (ref?.type === 'track') return { text: 'Drag to move it, or onto a wall. Drag a round end to resize, or tap it to grow the track.' };
   if (ref?.type === 'light') return { text: 'Drag the light along its track.' };
   return { text: '' }; // nothing picked: the Add tab says what to do
@@ -515,7 +596,7 @@ function onTool(name) {
 function onGrow(dir) {
   const ref = app.selected;
   if (ref?.type !== 'track' || !ref.end) return undefined;
-  const r = grow(app.state, ref.id, ref.end, dir);
+  const r = grow(app.state, ref.id, ref.end, dir, { curve: app.curve });
   if (r.layout === app.state) {
     app.hint = { text: r.notice || T.DOES_NOT_FIT, bad: true };
     return renderHint();
@@ -604,7 +685,10 @@ function renderAdd() {
   const cat = catNow();
   for (const b of $('#shop-search').querySelectorAll('[data-cat]')) b.setAttribute('aria-pressed', String(b.dataset.cat === cat));
   const hint = $('#add-hint');
-  if (cat === 'tracks') {
+  if (cat === 'floor') {
+    hint.innerHTML = `${icon('floor')}<span>Tap to stand it in the room</span>`;
+    hint.title = 'A floor lamp with a fixed pole: it plugs into a wall socket. Then pick it and add spot heads to its pole.';
+  } else if (cat === 'tracks') {
     hint.innerHTML = `${icon('track')}<span>Drag a track into the room</span>`;
     hint.title = 'Or tap it: a new 2 m track goes on the ceiling.';
   } else {
@@ -924,6 +1008,7 @@ function onClick(e) {
   const d = b.dataset;
   if (d.tool) return onTool(d.tool);
   if (d.grow) return onGrow(d.grow);
+  if (d.curve) { app.curve = d.curve; return render(); }
   if (d.lightFinish && d.light) { app.colours = false; return commit(T.setLightFinish(app.state, d.light, d.lightFinish)); }
   if (d.room) return pickRoom(d.room);
   if (d.roomStep) {
@@ -940,6 +1025,8 @@ function onClick(e) {
   if (d.step) return stepRow(d.row, Number(d.step));
   if (d.finish && d.track) { app.colours = false; return commit(T.runOf(app.state, d.track).reduce((M, x) => T.setTrackFinish(M, x, d.finish), app.state)); }
   if (d.addShape) return addTrack(d.addShape);
+  if (d.addStand) return addFloorLamp();
+  if ((d.standBase || d.standHeight) && d.track) return commit(setStandModel(app.state, d.track, d.standBase || d.standHeight));
   if (d.mount && d.track) {
     const why = T.runMountWhyNot(app.state, d.track, d.mount);
     if (why) { app.hint = { text: why, bad: true }; return renderHint(); }

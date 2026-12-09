@@ -9,7 +9,9 @@ import {
   roundLength, setLightDrop, addLight, moveLight, removeLight, defaultDrop, pointOf, lightHeightMm,
   moveTrackTo, turnTrack, dropLight, addLightAt, moveShape, runs, runOf, runLength, NOTICES, maxTrackLength, MIN_TRACK_MM, MAX_TRACK_MM, LENGTH_STEP_MM, DROP_TRACK_MM, metres,
 } from './m7/layout.js';
-import { variantByCode } from './m7/catalog.js';
+import { variantByCode, TRACKS } from './m7/catalog.js';
+import { isStand, soarByModel, SOAR_BASES, addStand, moveStand, standFacing } from './m7/soar.js';
+import { CURVE_TYPES } from './m7/curves.js';
 import { addShape } from './m7/shapes.js';
 import { check } from './m7/rules.js';
 import { fixturesForCalc } from './m7/light.js';
@@ -86,7 +88,12 @@ export function setRoomDetails(L, { ceiling, walls } = {}) {
 export const mountOf = (type) => MOUNTS.find((x) => x.type === type) || MOUNTS[0];
 const where = (surface) => (surface === 'ceiling' ? 'on the ceiling' : `on the ${SURFACE_NAMES[surface].toLowerCase()}`);
 // "Surface track on the ceiling, 2 m"; "Surface track on the back wall, upright, 1 m"
-export const trackName = (t) => `${mountOf(t.type).word} ${where(t.surface)}${t.surface !== 'ceiling' && t.axis === 'v' ? ', upright' : ''}, ${metres(t.lengthMm)} m`;
+export const trackName = (t) => (isStand(t) ? standName(t) : `${mountOf(t.type).word} ${where(t.surface)}${t.surface !== 'ceiling' && t.axis === 'v' ? ', upright' : ''}, ${metres(t.lengthMm)} m`);
+// "Soar floor lamp, round base, 2.31 m"
+export const standName = (t) => {
+  const s = soarByModel(t.stand.model);
+  return `Soar floor lamp, ${SOAR_BASES[s.base].name.toLowerCase()}, ${(s.heightMm / 1000).toFixed(2)} m`;
+};
 
 // Joined pieces (a run) are one track to the user: one name, one number, one row in the list.
 // runOf (layout.js): the ids of the run that `id` is in. isRun: joined to at least one other piece.
@@ -107,8 +114,14 @@ export function runName(L, id) {
   return `${word} on the ${list}, ${metres(runLength(L, id))} m`;
 }
 // Why this fitting cannot go on the run (null: it can): Hanging track goes on the ceiling only.
-export const runMountWhyNot = (L, id, type) => (type === 'M7H'
-  && runOf(L, id).some((x) => L.tracks.find((t) => t.id === x)?.surface !== 'ceiling') ? NOTICES.hanging : null);
+export const runMountWhyNot = (L, id, type) => {
+  const run = runOf(L, id).map((x) => L.tracks.find((t) => t.id === x)).filter(Boolean);
+  if (type === 'M7H' && run.some((t) => t.surface !== 'ceiling')) return NOTICES.hanging;
+  if (!CURVE_TYPES.includes(type) && run.some((t) => t.links.some((k) => k.corner === 'curve'))) return CURVE_FITTING;
+  return null;
+};
+// Curved track comes for M7A (on the surface) and M7E (recessed) only.
+export const CURVE_FITTING = 'This track has a curve, and curves come for tracks on the surface or recessed only.';
 // The fitting on every piece of the run (a lone track: just that one); refused (L) where it cannot go.
 export const setRunMount = (L, id, type) => (MOUNTS.some((x) => x.type === type) && !runMountWhyNot(L, id, type)
   ? runOf(L, id).reduce((M, x) => setTrackType(M, x, type), L) : L);
@@ -186,6 +199,7 @@ export function setPlace(L, id, key, mm) {
 export function snapMove(L, id, u, v) {
   const t = L.tracks.find((x) => x.id === id);
   if (!t) return L;
+  if (isStand(t)) return moveStand(L, id, Math.round(u / 10) * 10, Math.round(v / 10) * 10);
   const size = surfaceSize(L, t.surface);
   const snap = (val, axis) => {
     const centre = axis === t.axis ? (size[axis] - t.lengthMm) / 2 : size[axis] / 2;
@@ -252,7 +266,8 @@ export function lengthLimit(L, id) {
 export const setMount = (L, id, type) => (MOUNTS.some((x) => x.type === type) ? setTrackType(L, id, type) : L);
 
 export function setTrackFinish(L, id, finish) {
-  return { ...L, tracks: L.tracks.map((t) => (t.id === id && ['F04', 'F09'].includes(finish) ? { ...t, finish } : t)) };
+  const ok = (t) => TRACKS.find((s) => s.type === t.type)?.finishes.some((f) => f.code === finish);
+  return { ...L, tracks: L.tracks.map((t) => (t.id === id && ok(t) ? { ...t, finish } : t)) };
 }
 
 export function setTrackDrop(L, id, mm) {
@@ -357,7 +372,7 @@ export function placeLight(L, trackId, code, name = 'This light') {
 }
 
 // The light's finish that matches its track (White or Black, plain or matte), if the light has one.
-const TRACK_LOOK = { F04: ['White', 'Matte White'], F09: ['Black', 'Matte Black'] };
+const TRACK_LOOK = { F04: ['White', 'Matte White'], F09: ['Black', 'Matte Black'], F01: ['White', 'Matte White'], F02: ['Black', 'Matte Black'] };
 export function finishLike(track, variant) {
   const names = TRACK_LOOK[track?.finish] || [];
   return variant.finishes.find((f) => names.includes(f.name))?.code;
@@ -447,7 +462,7 @@ export function aimDir(L, light) {
   const t = L.tracks.find((x) => x.id === light.track);
   if (!t) return { x: 0, y: 0, z: -1 };
   if (t.surface !== 'ceiling') {
-    const n = INWARD[t.surface], k = Math.SQRT1_2;
+    const n = isStand(t) ? { ...standFacing(L, t), z: 0 } : INWARD[t.surface], k = Math.SQRT1_2;
     return { x: n.x * k, y: n.y * k, z: -k };
   }
   if (!isAdjustable(light) || light.aim !== 'wall' || !light.tiltDeg) return { x: 0, y: 0, z: -1 };
@@ -485,6 +500,16 @@ export function copyItem(L, ref) {
   }
   const t = L.tracks.find((x) => x.id === ref?.id);
   if (!t) return { layout: L, id: null };
+  if (isStand(t)) {   // a floor lamp: another beside it (60 cm along), its heads too
+    const room = t.u + 600 <= L.room.length - 250;
+    const made = addStand(L, t.stand.model, { x: t.u + (room ? 600 : -600), y: t.stand.y }, t.finish);
+    let out = made.layout;
+    for (const l of L.lights.filter((x) => x.track === t.id)) {
+      const nid = `l${1 + out.lights.reduce((m, x) => Math.max(m, Number(x.id.slice(1)) || 0), 0)}`;
+      out = { ...out, lights: [...out.lights, { ...l, id: nid, track: made.id }] };
+    }
+    return { layout: out, id: made.id };
+  }
   const size = surfaceSize(L, t.surface);
   const side = t.axis === 'u' ? 'v' : 'u';
   const step = t.surface !== 'ceiling' && side === 'v' ? -400 : 400; // on a wall, below it
@@ -556,7 +581,7 @@ export function ghostOf(L, { surface, u, v, lengthMm = DROP_TRACK_MM, axis = 'u'
 
 export function ghostOfTrack(L, id, ok = true) {
   const t = L.tracks.find((x) => x.id === id);
-  return t ? { surface: t.surface, a: pointOf(L, t, 'start'), b: pointOf(L, t, 'end'), ok } : null;
+  return t && !isStand(t) ? { surface: t.surface, a: pointOf(L, t, 'start'), b: pointOf(L, t, 'end'), ok } : null;
 }
 
 export function ghostOfSpot(L, trackId, offset, ok) {
@@ -576,7 +601,7 @@ export function issueMarkers(L, issues) {
   return issues.flatMap((i) => {
     const t = L.tracks.find((x) => x.id === i.where.track);
     if (!t) return [];
-    const n = INWARD[t.surface];
+    const n = isStand(t) ? { ...standFacing(L, t), z: 0 } : INWARD[t.surface];
     const light = i.where.light && lightOf(L, i.where.light);
     let at, out = MARKER_OUT_MM;
     if (light) {

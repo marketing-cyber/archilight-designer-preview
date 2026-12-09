@@ -85,4 +85,6 @@ export function search(query, filter = 'all') {
 }
 
 // Swatch colour for a finish code (the 3D model's colour).
-export const swatch = (code) => FINISH_COLOURS[code] || '#ccc';
+// F01 / F02: the Soar floor lamp's matte white and black.
+const LAMP_COLOURS = { F01: '#f2f1ec', F02: '#1c1c1c' };
+export const swatch = (code) => FINISH_COLOURS[code] || LAMP_COLOURS[code] || '#ccc';

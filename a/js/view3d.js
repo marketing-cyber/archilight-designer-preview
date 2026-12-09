@@ -21,8 +21,11 @@ import { wallFeatures } from './furniture.js';
 import { endView, lookUpPose } from './camera.js';
 import { washDepth, washPeak, washProfile, washAlong } from './wash.js';
 import { trackMesh, lightMesh } from './m7/models3d.js';
-import { pointOf, lightHeightMm, runOf, linkedEnds } from './m7/layout.js';
+import { curveAt } from './m7/curves.js';
+import { pointOf, surfacePoint, lightHeightMm, runOf, linkedEnds } from './m7/layout.js';
 import { TRACKS, variantByCode } from './m7/catalog.js';
+import { standFacing } from './m7/soar.js';
+import { soarBody, POLE_MM } from './m7/soar3d.js';
 import { lumensOf as m7Lumens } from './m7/light.js';
 
 const EXPOSURE_K = 3;      // exposure = EXPOSURE_K / target lux
@@ -364,7 +367,7 @@ export class View3D {
     const pts = [];
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) pts.push(new THREE.Vector3(x, y, z));
     let pose, look = null;
-    if (zoom === 'look') {
+    if (zoom === 'look' && t.surface !== 'stand') {
       // On the ceiling when any piece of the run is; otherwise face the wall of the added piece.
       const run = M.tracks.filter((x) => ids.has(x.id));
       const onCeiling = run.some((x) => x.surface === 'ceiling');
@@ -805,14 +808,20 @@ export class View3D {
     const w = (p) => this.at(p.x / 1000, p.y / 1000, p.z / 1000);
     const a = w(pointOf(L, t, 'start')), b = w(pointOf(L, t, 'end'));
     const X = b.clone().sub(a).normalize();
-    const Z = new THREE.Vector3(...TOWARD[t.surface]);
+    let Z;
+    if (t.surface === 'stand') {
+      // A Soar floor lamp: its track on the pole's front, facing the middle of the room.
+      const f = standFacing(L, t);
+      Z = this.at((t.u - f.x) / 1000, (t.stand.y - f.y) / 1000, 0).sub(this.at(t.u / 1000, t.stand.y / 1000, 0)).normalize();
+      a.addScaledVector(Z, -POLE_MM / 2000); b.addScaledVector(Z, -POLE_MM / 2000);
+    } else Z = new THREE.Vector3(...TOWARD[t.surface]);
     const Y = Z.clone().cross(X);
     const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
     const spec = TRACKS.find((s) => s.type === t.type);
     const recessed = spec?.mounting === 'recessed';
     // Where lights meet the track: its underside (a recessed track's face is flush with the surface).
     const below = recessed ? 0 : (spec?.profile.h ?? 0) / 1000;
-    return { a, b, X, Z, q, recessed, spec, below, face: t.surface === 'ceiling' ? null : t.surface.slice(5) };
+    return { a, b, X, Z, q, recessed, spec, below, face: t.surface === 'ceiling' || t.surface === 'stand' ? null : t.surface.slice(5) };
   }
 
   // Tracks and light bodies: a soft neutral reflection, scaled to the exposure, so the chosen finish
@@ -842,7 +851,16 @@ export class View3D {
     const selRun = this.selected?.type === 'track' ? runOf(L, this.selected.id) : [];
     for (const t of L.tracks) {
       const f = this.m7Frame(L, t);
-      const g = this.trueFinish(trackMesh(THREE, t));
+      const stand = t.surface === 'stand';
+      // The lamp's own matte white / black, drawn as the track white / black.
+      const g = this.trueFinish(trackMesh(THREE, stand ? { ...t, finish: t.finish === 'F01' ? 'F04' : 'F09' } : t));
+      if (stand) {
+        const body = this.trueFinish(soarBody(THREE, t.stand.model, t.finish));
+        body.position.copy(this.at(t.u / 1000, t.stand.y / 1000, 0));
+        body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), f.Z.clone().negate());
+        place(body, null);
+        this.addPickable(body, { type: 'track', id: t.id }, null);
+      }
       if (outside.has(t.id)) {
         g.traverse((o) => {
           if (!o.material) return;
@@ -860,6 +878,24 @@ export class View3D {
       // Recessed: the profile sits in the ceiling or wall, its face 1 mm proud of it.
       g.position.copy(f.a).add(f.b).multiplyScalar(0.5).addScaledVector(f.Z, f.recessed ? (f.spec.profile.h - 1) / 1000 : 0);
       place(g, f.face);
+      // A curve this track leads into: short straight pieces along its centre line, same profile and finish.
+      for (const k of t.links) {
+        const c = k.corner === 'curve' && curveAt(t, k);
+        if (!c) continue;
+        const pts = c.points.map((p) => { const r = surfacePoint(L, t.surface, p.u, p.v); return this.at(r.x / 1000, r.y / 1000, r.z / 1000); });
+        const Z = new THREE.Vector3(...TOWARD[t.surface]);
+        for (let i = 1; i < pts.length; i++) {
+          const a = pts[i - 1], b = pts[i], len = a.distanceTo(b);
+          if (len < 1e-4) continue;
+          const X = b.clone().sub(a).normalize(), Y = Z.clone().cross(X);
+          // 1 mm longer, so the pieces overlap and no seam shows on the outside of the bend.
+          const seg = this.trueFinish(trackMesh(THREE, { ...t, lengthMm: len * 1000 + 1 }));
+          seg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
+          seg.position.copy(a).add(b).multiplyScalar(0.5).addScaledVector(Z, f.recessed ? (f.spec.profile.h - 1) / 1000 : 0);
+          place(seg, f.face);
+          this.addPickable(seg, { type: 'track', id: t.id }, f.face);
+        }
+      }
       if (t.type === 'M7H' && t.surface === 'ceiling' && t.dropMm > 0) {
         for (const p of [f.a, f.b]) {
           const len = H - p.y;
@@ -869,7 +905,7 @@ export class View3D {
         }
       }
       this.addPickable(g, { type: 'track', id: t.id }, f.face);
-      if (this.selected?.type === 'track' && selRun.includes(t.id)) {
+      if (this.selected?.type === 'track' && selRun.includes(t.id) && !stand) {
         // End handles on every free end of the picked run: drag one to make that piece longer or
         // shorter (0.1 m steps); tap one to pick that piece and end (it grows half as big again) for
         // the direction keys.
@@ -946,6 +982,7 @@ export class View3D {
   m7Plane(L, t) {
     const { length: Lm, width: Wm } = this.input.room;
     switch (t.surface) {
+      case 'stand': return new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); // the floor
       case 'ceiling': return new THREE.Plane(new THREE.Vector3(0, 1, 0), -pointOf(L, t, 'start').z / 1000);
       case 'wall-n': return new THREE.Plane(new THREE.Vector3(0, 0, 1), Wm / 2);
       case 'wall-s': return new THREE.Plane(new THREE.Vector3(0, 0, -1), Wm / 2);
@@ -970,6 +1007,7 @@ export class View3D {
     const p = this.toPlan(v);
     const x = p.x * 1000, y = p.y * 1000, z = p.z * 1000;
     switch (surface) {
+      case 'stand':
       case 'ceiling': return { u: x, v: y };
       case 'wall-n': return { u: x, v: z };
       case 'wall-e': return { u: y, v: z };
@@ -1205,7 +1243,7 @@ export class View3D {
       // first, so a wall below the ceiling's horizon is still found when the ray misses the ceiling.
       // The first 40 px stay on its own surface, so a short drag never jumps to the wall behind it.
       const far = d.press && Math.hypot(e.clientX - d.press.x, e.clientY - d.press.y) >= 40;
-      if (d.ref.type === 'track' && far) {
+      if (d.ref.type === 'track' && far && d.track.surface !== 'stand') {
         const s = this.surfaceAt(e, d.current);
         if (s && s.surface !== d.track.surface) { d.current = s.surface; return s; }
       }

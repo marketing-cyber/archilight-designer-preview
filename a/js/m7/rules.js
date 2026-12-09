@@ -1,8 +1,10 @@
 // M7 placement checks. check(layout) -> [{ id, severity: 'problem'|'advice', where, message }].
 // Warnings never block; the page lists them and repeats them on the quote step.
 import { TRACKS, ACCESSORIES, variantByCode } from './catalog.js';
+import { fitsStand } from './soar.js';
 import { metres as plainMetres, surfaceSize, lightSpan, pointOf, runs, linkedEnds, trackUnderside, lightHeightMm } from './layout.js';
 import { CLEAR_WALL_MM, CLEAR_OPENING_MM, HEAD_HEIGHT_MM, FEED_MAX_W } from './constants.js';
+import { CURVE_TYPES, curveAt, endUV } from './curves.js';
 
 export {
   CLEAR_WALL_MM, CLEAR_OPENING_MM, HEAD_HEIGHT_MM, FEED_MAX_W, SUPPLY_HEADROOM, SUPPLY_SIZES_W, FITTING_FACTOR,
@@ -15,7 +17,7 @@ export const END_CAP_MM = 5;
 // 26-50 mm on the drawings, so ends further apart than the longest leg plus 10 mm leave a gap.
 export const CORNER_GAP_MM = 60;
 
-const PLAIN_TYPE = { M7A: 'surface', M7E: 'recessed', M7T: 'recessed', M7H: 'hanging' };
+const PLAIN_TYPE = { M7O: 'the Soar floor lamp', M7A: 'surface', M7E: 'recessed', M7T: 'recessed', M7H: 'hanging' };
 const profileOf = type => TRACKS.find(t => t.type === type)?.profile ?? { w: 0, h: 0 };
 const metres = mm => `${plainMetres(mm)} m`;
 
@@ -46,6 +48,7 @@ const surfaceWord = surface => (surface === 'ceiling' ? 'ceiling' : 'wall');
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 function checkPlacement(L, t, out) {
+  if (t.surface === 'stand') return;   // a floor lamp: kept in the room by layout.js
   const size = surfaceSize(L, t.surface);
   const along = t.axis;
   const across = along === 'u' ? 'v' : 'u';
@@ -102,7 +105,7 @@ function checkLights(L, t, out) {
   for (const { l, found, span } of onTrack) {
     const where = { track: t.id, light: l.id };
     total += found.variant.lengthMm;
-    if (!found.family.compat.includes(t.type)) out.push(issue('compat', 'problem', where, MESSAGES.compat(t.type)));
+    if (t.type === 'M7O' ? !fitsStand(found.family) : !found.family.compat.includes(t.type)) out.push(issue('compat', 'problem', where, MESSAGES.compat(t.type)));
     if (span.start < 0 || span.end > t.lengthMm) out.push(issue('past-end', 'problem', where, MESSAGES['past-end']()));
     if (t.surface === 'ceiling' && trackUnderside(L, t) - lightHeightMm(l, found) < HEAD_HEIGHT_MM) {
       out.push(issue('pendant-height', 'problem', where, MESSAGES['pendant-height'](found.family.type === 'pendant')));
@@ -125,6 +128,12 @@ const hasCorner = (type, role) => ACCESSORIES.some(a => a.role === role && a.tra
 
 function cornerOk(L, t, k) {
   const other = L.tracks.find(x => x.id === k.to);
+  if (k.corner === 'curve') {
+    // Same profile (surface or recessed), same surface, and the other track starts where the curve ends.
+    if (!other || other === t || other.type !== t.type || !CURVE_TYPES.includes(t.type) || other.surface !== t.surface) return false;
+    const c = curveAt(t, k), q = c && endUV(other, k.toEnd);
+    return Boolean(c) && Math.hypot(c.end.u - q.u, c.end.v - q.v) <= CORNER_GAP_MM;
+  }
   if (!other || other === t || other.type !== t.type || !hasCorner(t.type, k.corner)) return false;
   const joint = pointOf(L, t, k.end);
   const near = Math.min(dist(joint, pointOf(L, other, 'start')), dist(joint, pointOf(L, other, 'end')));
@@ -165,6 +174,6 @@ export function check(L) {
     checkLights(L, t, out);
     checkCorners(L, t, out);
   }
-  checkPower(L, out);
+  checkPower({ ...L, tracks: L.tracks.filter(t => t.surface !== 'stand') }, out);
   return out;
 }

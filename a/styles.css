@@ -360,6 +360,10 @@ img.cutout { object-fit: contain !important; }
 .pick-card:hover { border-color: var(--ink); }
 .pick-card .m7-drawing { width: 100%; max-width: 96px; height: auto; }
 .pick-card .pick-name { font-weight: 500; }
+/* Soar floor lamp: base photos (catalogue, grey ground) and the two heights. */
+.stand-editor .pick-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pick-card img.drawing { width: 100%; max-width: 110px; aspect-ratio: 430 / 354; object-fit: cover; }
+.stand-editor .chips button[aria-pressed="true"] { background: var(--sage-2); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .pick-card small { color: var(--muted); font-size: 11px; line-height: 1.25; }
 .pick-card.is-chosen { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .pick-card .result-marker { top: 4px; right: 4px; width: 20px; height: 20px; }

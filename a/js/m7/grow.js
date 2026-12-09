@@ -13,9 +13,10 @@ import {
   lightSpan, across, metres, wholeSteps, pendantOn, NOTICES, MIN_TRACK_MM, MAX_TRACK_MM,
 } from './layout.js';
 import { CLEAR_WALL_MM } from './constants.js';
+import { CURVE_TYPES, DEFAULT_CURVE, curveByKey, curvePath, endUV, travel, side } from './curves.js';
 
 export const GROW_STEP_MM = 500;
-export const DIRS = ['on', 'left', 'right', 'down', 'up', 'back'];
+export const DIRS = ['on', 'left', 'right', 'curve-left', 'curve-right', 'down', 'up', 'back'];
 
 const surfaceName = surface => (surface === 'ceiling' ? 'The ceiling' : 'This wall');
 
@@ -32,6 +33,8 @@ export const GROW_NOTICES = {
   self: 'That would cross the track itself.',
   goesDown: 'This track already goes down a wall. It cannot slide to this one.',
   goesUp: 'This track already goes up to the ceiling. It cannot slide up here.',
+  curveType: 'Curved track comes for tracks on the surface or recessed only.',
+  curveRoom: surface => `${surfaceName(surface)} has no room for this curve here. Try a smaller one or the other way.`,
 };
 
 const other = end => (end === 'end' ? 'start' : 'end');
@@ -39,13 +42,6 @@ const at = (t, end) => t[t.axis] + (end === 'end' ? t.lengthMm : 0);   // this e
 const refuse = (L, id, end, notice) => ({ layout: L, id, end, notice });
 const withTrack = (L, next) => ({ ...L, tracks: L.tracks.map(t => (t.id === next.id ? next : t)) });
 
-// The unit direction (in u, v) a new piece takes to the left or right of the travel.
-function side(t, end, dir) {
-  const s = end === 'end' ? 1 : -1;
-  const d = { u: t.axis === 'u' ? s : 0, v: t.axis === 'v' ? s : 0 };
-  const left = t.surface === 'ceiling' ? { u: d.v, v: -d.u } : t.axis === 'v' ? { u: -1, v: 0 } : { u: 0, v: d.u };
-  return dir === 'left' ? left : { u: -left.u, v: -left.v };
-}
 
 // A new piece next to the layout's tracks, same type and finish as `t`.
 function addPiece(L, t, surface, pos) {
@@ -127,6 +123,37 @@ function growTurn(L, t, end, dir) {
     notice: len < GROW_STEP_MM ? NOTICES.shortened(len) : null };
 }
 
+// Whether any point of a curve lies on another piece of the run on the same surface (not the piece it
+// leaves from, nor `next`, the piece it leads into).
+function curveHitsRun(L, t, next, pts, p0) {
+  const others = runOf(L, t.id).map(id => L.tracks.find(x => x.id === id)).filter(b => ![t.id, next].includes(b.id) && b.surface === t.surface);
+  return pts.some(q => Math.hypot(q.u - p0.u, q.v - p0.v) > 60 && others.some(b => {
+    const cx = across(b.axis), lo = b[b.axis], hi = lo + b.lengthMm;
+    return q[b.axis] > lo - 30 && q[b.axis] < hi + 30 && Math.abs(q[cx] - b[cx]) < 30;
+  }));
+}
+
+// A ready-made curve at this end (curves.js), then half a metre of straight track after it. The whole
+// curve must stay inside the wall clearance; the straight piece is shortened to fit (at least 0.3 m).
+function growCurve(L, t, end, turn, key) {
+  if (!CURVE_TYPES.includes(t.type)) return refuse(L, t.id, end, GROW_NOTICES.curveType);
+  const curve = curveByKey(key) ?? curveByKey(DEFAULT_CURVE);
+  const p0 = endUV(t, end);
+  const path = curvePath(curve, p0, travel(t, end), side(t, end, turn));
+  const size = surfaceSize(L, t.surface);
+  const inside = q => ['u', 'v'].every(k => q[k] >= CLEAR_WALL_MM - 0.5 && q[k] <= size[k] - CLEAR_WALL_MM + 0.5);
+  if (!path.points.every(inside)) return refuse(L, t.id, end, GROW_NOTICES.curveRoom(t.surface));
+  const h = path.heading, ax = h.u ? 'u' : 'v', s = h[ax];
+  const len = Math.min(GROW_STEP_MM, wholeSteps(s > 0 ? size[ax] - CLEAR_WALL_MM - path.end[ax] : path.end[ax] - CLEAR_WALL_MM));
+  if (len < MIN_TRACK_MM) return refuse(L, t.id, end, GROW_NOTICES.curveRoom(t.surface));
+  const r = addPiece(L, t, t.surface, { axis: ax, lengthMm: len, u: path.end.u, v: path.end.v,
+    [ax]: s > 0 ? path.end[ax] : path.end[ax] - len });
+  const toEnd = s > 0 ? 'start' : 'end';
+  const layout = withTrack(r.layout, { ...t, links: [...t.links, { to: r.id, end, corner: 'curve', curve: curve.key, turn, toEnd }] });
+  if (crossesRun(layout, r.id) || curveHitsRun(layout, t, r.id, path.points, p0)) return refuse(L, t.id, end, GROW_NOTICES.self);
+  return { layout, id: r.id, end: other(toEnd), notice: len < GROW_STEP_MM ? NOTICES.shortened(len) : null };
+}
+
 // Slide the whole run along this track's axis until `end` meets the edge of its surface (the wall,
 // or the ceiling for a wall track). null when another piece would pass a clearance or another wall.
 function slideToEdge(L, t, end) {
@@ -195,27 +222,29 @@ function growUp(L, t, end) {
 
 // The directions that make sense at this end, in DIRS order.
 function dirsAt(t, end) {
-  if (t.surface === 'ceiling') return ['on', 'left', 'right', 'down', 'back'];
-  return t.axis === 'v' && end === 'end' ? ['on', 'left', 'right', 'up', 'back'] : ['on', 'left', 'right', 'back'];
+  const flat = ['on', 'left', 'right', 'curve-left', 'curve-right'];
+  if (t.surface === 'ceiling') return [...flat, 'down', 'back'];
+  return t.axis === 'v' && end === 'end' ? [...flat, 'up', 'back'] : [...flat, 'back'];
 }
 
 // One step from `end` of track `id`. Returns { layout, id, end, notice }: id / end is the tip to keep
-// selected (the new piece's free end after a turn).
-export function grow(L, id, end, dir) {
+// selected (the new piece's free end after a turn). opts.curve: which curve (curves.js) a curve key adds.
+export function grow(L, id, end, dir, opts = {}) {
   const t = L.tracks.find(x => x.id === id);
   if (!t || !['start', 'end'].includes(end) || !dirsAt(t, end).includes(dir)) return refuse(L, id, end, null);
   if (dir === 'back') return linkedEnds(L, t).has(end) ? refuse(L, id, end, GROW_NOTICES.joined) : growBack(L, t, end);
   if (dir === 'down') return growDown(L, t, end);
   if (dir === 'up') return growUp(L, t, end);
   if (linkedEnds(L, t).has(end)) return refuse(L, id, end, GROW_NOTICES.joined);
+  if (dir === 'curve-left' || dir === 'curve-right') return growCurve(L, t, end, dir.slice(6), opts.curve);
   return dir === 'on' ? growOn(L, t, end) : growTurn(L, t, end, dir);
 }
 
-export function growOptions(L, id, end) {
+export function growOptions(L, id, end, opts = {}) {
   const t = L.tracks.find(x => x.id === id);
   if (!t) return [];
   return dirsAt(t, end).map(dir => {
-    const r = grow(L, id, end, dir);
+    const r = grow(L, id, end, dir, opts);
     return { dir, ok: r.layout !== L, why: r.layout !== L ? null : r.notice };
   });
 }
