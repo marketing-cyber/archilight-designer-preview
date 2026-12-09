@@ -219,7 +219,11 @@ export function dragEnd(L, id, end, along) {
   const a1 = t[t.axis] + t.lengthMm;
   if (end === 'end') return setTrackLength(L, id, len);
   const start = a1 - len;
-  return moveTrack(setTrackLength(L, id, len), id, t.axis === 'u' ? start : t.u, t.axis === 'v' ? start : t.v);
+  // Whichever step always fits goes first. Growing: move the start, then lengthen (the longer piece
+  // may not fit from the old start, e.g. a wall piece under the ceiling, and would be refused).
+  // Shrinking: shorten, then move (the long piece moved first may not fit).
+  const to = (M) => moveTrack(M, id, t.axis === 'u' ? start : t.u, t.axis === 'v' ? start : t.v);
+  return len > t.lengthMm ? setTrackLength(to(L), id, len) : to(setTrackLength(L, id, len));
 }
 
 // What the hint line says while an end is dragged past where the surface ends (null: it is not).

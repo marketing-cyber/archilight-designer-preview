@@ -954,6 +954,18 @@ export class View3D {
     }
   }
 
+  // Where along a track (mm on its axis, as t.u / t.v) the pointer ray passes closest to the track's
+  // line; null when the ray runs along the line (no single nearest point).
+  alongTrack(t, ray) {
+    const f = this.m7Frame(this.input.m7, t);
+    const w = f.a.clone().sub(ray.origin);
+    const b = f.X.dot(ray.direction), d = f.X.dot(w), e = ray.direction.dot(w);
+    const den = 1 - b * b;
+    if (den < 1e-6) return null;
+    const s = (b * e - d) / den; // metres from the start along X
+    return t[t.axis] + s * 1000;
+  }
+
   m7Surface(L, surface, v) {
     const p = this.toPlan(v);
     const x = p.x * 1000, y = p.y * 1000, z = p.z * 1000;
@@ -1197,11 +1209,17 @@ export class View3D {
         const s = this.surfaceAt(e, d.current);
         if (s && s.surface !== d.track.surface) { d.current = s.surface; return s; }
       }
+      // An end or a light only moves along its track: the point on the track's line nearest the
+      // pointer ray. (The wall's plane cannot be used: seen edge-on, the ray never meets it.)
+      if (d.ref.type === 'track-end' || d.ref.type === 'light') {
+        const along = this.alongTrack(d.track, ray);
+        if (along === null) return null;
+        if (d.ref.type === 'track-end') return { along };
+        return { offset: d.origin.offset + along - d.grab[d.track.axis] };
+      }
       const v = ray.intersectPlane(d.plane, new THREE.Vector3());
       if (!v) return null;
       const p = this.m7Surface(this.input.m7, d.track.surface, v);
-      if (d.ref.type === 'track-end') return { along: p[d.track.axis] };
-      if (d.ref.type === 'light') return { offset: d.origin.offset + p[d.track.axis] - d.grab[d.track.axis] };
       d.current = d.track.surface;
       return { u: d.origin.u + p.u - d.grab.u, v: d.origin.v + p.v - d.grab.v };
     }
@@ -1244,7 +1262,10 @@ export class View3D {
           if (!lt) { this.drag = { ref, surface: 'none', moved: false, pointerId: e.pointerId }; return; }
           const plane = this.m7Plane(L, lt);
           const at = this.rayFrom(e).ray.intersectPlane(plane, new THREE.Vector3()) || hit.point.clone();
-          this.drag = { ref, surface: 'm7', track: lt, plane, grab: this.m7Surface(L, lt.surface, at), origin: { offset: l.offsetMm }, moved: false, pointerId: e.pointerId };
+          const grab = this.m7Surface(L, lt.surface, at);
+          // Measured the same way as the drag (dragTarget), so the light does not jump on the first move.
+          grab[lt.axis] = this.alongTrack(lt, this.rayFrom(e).ray) ?? grab[lt.axis];
+          this.drag = { ref, surface: 'm7', track: lt, plane, grab, origin: { offset: l.offsetMm }, moved: false, pointerId: e.pointerId };
           el.style.cursor = 'grabbing';
           return;
         }
