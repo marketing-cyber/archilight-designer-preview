@@ -1,26 +1,31 @@
-// The "In this room" list for M7 layouts: one row per track, its lights nested under it (one row
-// per model, finish and pendant drop on that track). Pure: no DOM.
+// The "In this room" list for M7 layouts: one row per track (a run of joined pieces is one track),
+// its lights nested under it (one row per model, finish and pendant drop on that track). Pure: no DOM.
 import { variantByCode } from './m7/catalog.js';
 import { MIN_DROP_MM } from './m7/constants.js';
 import { partsList } from './m7/bom.js';
 import { check } from './m7/rules.js';
 import { TYPES } from './catalog.js';
-import { trackName, CEILINGS, WALLS } from './tracks.js';
+import { runName, runNo, CEILINGS, WALLS } from './tracks.js';
+import { runs, runLength } from './m7/layout.js';
 import { ROOMS } from './rooms.js';
 
 const finishName = (variant, code) => variant.finishes.find((f) => f.code === code)?.name || code;
 
+// One row per run of joined pieces (its first piece's id, its name and total length); its lights
+// come from all its pieces. A light row's `track` is the piece of its last light (where + adds one).
 export function trackRows(L) {
-  return L.tracks.map((t) => {
+  return runs(L).map((ids) => {
+    const pieces = ids.map((id) => L.tracks.find((x) => x.id === id));
+    const t = pieces[0];
     const groups = new Map();
-    for (const l of L.lights.filter((x) => x.track === t.id)) {
+    for (const l of ids.flatMap((id) => L.lights.filter((x) => x.track === id))) {
       const found = variantByCode(l.code);
       if (!found) continue;
       const key = `${t.id}|${l.code}|${l.finish}|${Number.isFinite(l.dropMm) ? l.dropMm : ''}`;
       if (!groups.has(key)) {
         const { family, variant } = found;
         groups.set(key, {
-          key, track: t.id, code: variant.model, orderCode: variant.code, name: family.name, type: TYPES[family.type],
+          key, track: l.track, code: variant.model, orderCode: variant.code, name: family.name, type: TYPES[family.type],
           watts: variant.watts, finish: finishName(variant, l.finish), finishCode: l.finish, ids: [], qty: 0,
           drop: family.type === 'pendant' && Number.isFinite(variant.dropMm)
             ? { cm: Math.round(l.dropMm / 10), minCm: MIN_DROP_MM / 10, maxCm: variant.dropMm / 10 } : null,
@@ -28,11 +33,13 @@ export function trackRows(L) {
       }
       const g = groups.get(key);
       g.ids.push(l.id);
+      g.track = l.track;
       g.qty++;
     }
+    const types = [...new Set(pieces.map((x) => x.type))].join('/');
     return {
-      id: t.id, name: trackName(t), code: t.type, type: t.type,
-      lengthMm: t.lengthMm, lights: [...groups.values()],
+      id: t.id, name: runName(L, t.id), code: types, type: t.type, pieces: ids,
+      lengthMm: runLength(L, t.id), lights: [...groups.values()],
     };
   });
 }
@@ -45,13 +52,15 @@ export const partRows = (L) => partsList(L);
 const m = (mm) => String(Math.round(mm / 10) / 100);
 const label = (list, k) => list.find(([key]) => key === k)?.[1].toLowerCase() || k;
 
-// Where an issue is, in plain words: "Surface track on the ceiling, 2 m" or "Pan on ...".
+// Where an issue is, in plain words, named as the list names the track (a run is one track):
+// "Track 1: Surface track on the ceiling, 2 m" or "Pan on Track 1 (surface track on the ceiling, 2 m)".
 export function issueWhere(L, i) {
   const t = L.tracks.find((x) => x.id === i.where.track);
   if (!t) return '';
   const l = i.where.light && L.lights.find((x) => x.id === i.where.light);
   const name = l && variantByCode(l.code)?.family.name;
-  return name ? `${name} on the ${trackName(t).toLowerCase()}` : trackName(t);
+  const no = `Track ${runNo(L, t.id)}`, run = runName(L, t.id);
+  return name ? `${name} on ${no} (${run.charAt(0).toLowerCase()}${run.slice(1)})` : `${no}: ${run}`;
 }
 
 // The text copied for the enquiry: the room, each track with its lights, the full parts list with

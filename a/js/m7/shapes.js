@@ -1,7 +1,7 @@
 // Ready-made track shapes and two-point drawing, shared by both M7 planners (moved from B's
 // m7/js/track-step.js, same behaviour). Each returns { layout, ids, notice, fitMm }: nothing is
-// placed when it does not fit, and fitMm is the longest whole-metre length that does (0: none).
-import { addTrack, surfaceSize, roundLength, longestFit } from './layout.js';
+// placed when it does not fit, and fitMm is the longest 0.1 m length that does (0: none).
+import { addTrack, surfaceSize, roundLength, longestFit, metres, LENGTH_STEP_MM } from './layout.js';
 
 const snap = (n) => Math.round(n / 50) * 50;
 
@@ -16,8 +16,8 @@ function insert(L, specs, links = []) {
 }
 
 const noFit = (L, fitMm) => ({ layout: L, ids: [], fitMm, notice: fitMm
-  ? `This track does not fit here. Try ${fitMm / 1000} m, the longest length that fits.`
-  : 'This track does not fit here. A 1 m track needs at least 1.2 m of space. Choose a larger room or another surface.' });
+  ? `This track does not fit here. Try ${metres(fitMm)} m, the longest length that fits.`
+  : 'This track does not fit here. A 0.3 m track needs at least 0.5 m of space. Choose a larger room or another surface.' });
 
 export function drawTrack(L, surface, start, end, { type = 'M7A', finish = 'F09' } = {}) {
   const axis = Math.abs(end.u - start.u) >= Math.abs(end.v - start.v) ? 'u' : 'v';
@@ -26,7 +26,7 @@ export function drawTrack(L, surface, start, end, { type = 'M7A', finish = 'F09'
   // A click between the wall and the 10 cm clearance snaps in to the clearance line.
   const edge = (n, max) => (n >= 0 && n < 100 ? 100 : n > max - 100 && n <= max ? max - 100 : n);
   const at = edge(snap(Math.min(start[axis], end[axis])), size[axis]), across = edge(snap(start[cross]), size[cross]);
-  const fit = Math.min(longestFit(L, surface, axis), Math.floor((size[axis] - 100 - at) / 1000) * 1000);
+  const fit = Math.min(longestFit(L, surface, axis), Math.floor((size[axis] - 100 - at) / LENGTH_STEP_MM) * LENGTH_STEP_MM);
   if (at < 100 || across < 100 || across > size[cross] - 100 || at + lengthMm > size[axis] - 100) return noFit(L, Math.max(0, fit));
   return insert(L, [{ surface, type, finish, axis, lengthMm, [axis]: at, [cross]: across }]);
 }
@@ -47,7 +47,7 @@ export function addShape(L, shape, { surface = 'ceiling', type = 'M7A', finish =
   if (shape === 'ceiling-wall') {
     const wall = surface.startsWith('wall-') ? surface : 'wall-n', ns = wall === 'wall-n' || wall === 'wall-s';
     const span = ns ? length : width, depth = ns ? width : length;
-    if (len > span - 200 || len > depth || len > height - 100) return noFit(L, Math.max(0, Math.floor(Math.min(span - 200, depth, height - 100) / 1000) * 1000));
+    if (len > span - 200 || len > depth || len > height - 100) return noFit(L, Math.max(0, Math.floor(Math.min(span - 200, depth, height - 100) / LENGTH_STEP_MM) * LENGTH_STEP_MM));
     const w = snap((span - len) / 2);
     const ceil = ns ? { u: wall === 'wall-n' ? w : length - w, v: wall === 'wall-n' ? 0 : width - len, axis: 'v' }
       : { u: wall === 'wall-w' ? 0 : length - len, v: wall === 'wall-w' ? width - w : w, axis: 'u' };
@@ -56,7 +56,7 @@ export function addShape(L, shape, { surface = 'ceiling', type = 'M7A', finish =
       [{ from: 0, to: 1, end: near, corner: 'cornerCeilingWall' }]);
   }
   if (!['l', 'rectangle'].includes(shape)) return { layout: L, ids: [], notice: 'Choose a track shape.', fitMm: null };
-  if (len > Math.min(length, width) - 200) return noFit(L, Math.max(0, Math.floor((Math.min(length, width) - 200) / 1000) * 1000));
+  if (len > Math.min(length, width) - 200) return noFit(L, Math.max(0, Math.floor((Math.min(length, width) - 200) / LENGTH_STEP_MM) * LENGTH_STEP_MM));
   const u = snap((length - len) / 2), v = snap((width - len) / 2);
   const specs = [{ ...base, u, v, axis: 'u' }, { ...base, u: u + len, v, axis: 'v' }];
   const links = [{ from: 0, to: 1, end: 'end', corner: 'cornerFlat' }];

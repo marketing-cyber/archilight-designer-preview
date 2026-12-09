@@ -16,7 +16,7 @@ export const TRACKS = [
   type, mounting, profile:{w,h}, finishes:TRACK_FINISHES,
   pieces:[10,20,30].map(n => ({model:`M07${type.at(-1)}${n}`, code:`17.M07${type.at(-1)}${n}000`, lengthMm:n*100})),
 }));
-// Real catalogue option, outside the configurator's whole-metre layout policy.
+// Real catalogue option, outside the configurator's 0.1 m layout policy.
 TRACKS[3].pieces.push({model:'M07H14',code:'17.M07H14000',lengthMm:1400});
 const accessory = (model,code,name,role,tracks,confirmed=true,note=null,extra={}) => ({model,code,name,role,tracks,confirmed,note,...extra});
 const AET = ['M7A','M7E','M7T'];

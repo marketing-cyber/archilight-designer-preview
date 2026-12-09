@@ -18,10 +18,10 @@ import { decorModel, downlightModel, trackHeadModel, realModel, aimHead, hangHea
 import { GLB_HEADS } from './model-data.js';
 import { buildShell, furnitureModel, contactShadow, backdrop, useStyle } from './interior.js';
 import { wallFeatures } from './furniture.js';
-import { endView } from './camera.js';
+import { endView, lookUpPose } from './camera.js';
 import { washDepth, washPeak, washProfile, washAlong } from './wash.js';
 import { trackMesh, lightMesh } from './m7/models3d.js';
-import { pointOf, lightHeightMm } from './m7/layout.js';
+import { pointOf, lightHeightMm, runOf, linkedEnds } from './m7/layout.js';
 import { TRACKS, variantByCode } from './m7/catalog.js';
 import { lumensOf as m7Lumens } from './m7/light.js';
 
@@ -42,10 +42,12 @@ const DAY_ADAPT = 2.2;      // by day the eye adapts: exposure ÷ this, so lamps
 const STONE_CAP = 0.55;    // alabaster: a soft glow that keeps its veining (it is lit through the stone, not a bare LED)
 const GLOW_CAP = 1.4;      // brightest glow, in display units after exposure (keeps a warm tint, not flat white)
 const MAX_DECOR_LIGHTS = 10; // beyond this, extra decorative fittings glow but cast no light (GPU limits)
-const ACCENT = 0xbc603c;
-const BEAM_LINE = 0x6f8a5c; // mid sage: beam coverage outlines, readable on pale walls and oak (not tone-mapped)
+const ACCENT = 0xb08d57; // gold: end dots and handles, as the panel's selection colour
+const BEAM_LINE = 0x7a746a; // warm mid grey: beam coverage outlines, readable on pale walls and oak (not tone-mapped)
 const MIN_PICK = 0.18;     // smallest tap target, metres
-const GHOST_OK = 0x2f8f5b;  // where a dragged thing will land
+// A pickable's ref is the one asked for (an end handle only when its end matches, if one is given).
+const same = (a, ref) => a.type === ref.type && a.id === ref.id && (ref.end === undefined || ref.type !== 'track-end' || a.end === ref.end);
+const GHOST_OK = 0xb08d57;  // where a dragged thing will land (gold, the selection colour)
 const GHOST_BAD = 0xc8352b; // it cannot go there
 const CEILING = '#f2f1ed';  // matt white paint
 const CEILING_FILL = 2.4;  // light reaching the ceiling from the lit room below (uplight bounce), × target lux;
@@ -137,7 +139,8 @@ export class View3D {
       this.controls.update();
       this.keepInRoom();
       this.watchMoving();
-      if (++this.frameNo % 15 === 0) this.centreChip.hidden = Boolean(this.tween) || !this.input || this.roomInView() >= 1 / 3;
+      // (Not while the picked item's toolbar shows: on a phone they would overlap.)
+      if (++this.frameNo % 15 === 0) this.centreChip.hidden = Boolean(this.tween) || !this.input || Boolean(this.on.toolsShown?.()) || this.roomInView() >= 1 / 3;
       this.hideNearWalls();
       this.updateMarkers();
       this.renderer.render(this.scene, this.camera);
@@ -342,26 +345,49 @@ export class View3D {
   // Bring one track and its lights into view, calmly (js/m7/view.js gentleFrame): nothing moves when
   // it is already on screen; otherwise the view slides (and with `zoom`, moves nearer to lights too
   // small to see) without turning to another side of the room. Centre shows the whole room.
+  // `zoom` 'look' (a track just added): glide down to standing height and look up at its whole run
+  // (camera.js lookUpPose), so the track, the ceiling and the wall below it show; returns which look
+  // was used ('corner' or 'near').
   // `free`: the part of the view not covered by a card ({x0, x1, y0, y1}, -1 to 1 each way).
   focusTrack(id, free = null, zoom = false) {
     const M = this.input?.m7, t = M?.tracks.find((x) => x.id === id);
     if (!t) return false;
+    const ids = new Set(zoom === 'look' ? runOf(M, id) : [id]);
+    ids.add(id);
     const box = new THREE.Box3();
     for (const p of this.pickables) {
       const r = p.userData.ref;
-      const mine = (r.type === 'track' && r.id === id) || (r.type === 'light' && M.lights.some((l) => l.id === r.id && l.track === id));
+      const mine = (r.type === 'track' && ids.has(r.id)) || (r.type === 'light' && M.lights.some((l) => l.id === r.id && ids.has(l.track)));
       if (mine) box.union(new THREE.Box3().setFromObject(p.userData.obj));
     }
     if (box.isEmpty()) return false;
     const pts = [];
     for (const x of [box.min.x, box.max.x]) for (const y of [box.min.y, box.max.y]) for (const z of [box.min.z, box.max.z]) pts.push(new THREE.Vector3(x, y, z));
-    const pose = gentleFrame(THREE, this.camera, this.controls.target, pts, { free, zoom });
+    let pose, look = null;
+    if (zoom === 'look') {
+      // On the ceiling when any piece of the run is; otherwise face the wall of the added piece.
+      const run = M.tracks.filter((x) => ids.has(x.id));
+      const onCeiling = run.some((x) => x.surface === 'ceiling');
+      const wall = onCeiling ? null : TOWARD[t.surface];
+      const c = this.camera.position;
+      // The run's piece ends: shared with another piece (a joint) or not (a round end).
+      const tips = run.flatMap((x) => { const fr = this.m7Frame(M, x); return [fr.a, fr.b]; });
+      const shared = tips.map((p) => tips.filter((q) => q.distanceTo(p) < 0.05).length > 1);
+      const xyz = (p) => [p.x, p.y, p.z];
+      const ends = tips.filter((p, i) => !shared[i]).map(xyz), joints = tips.filter((p, i) => shared[i]).map(xyz);
+      const v = lookUpPose(this.input.room, pts.map(xyz), {
+        aspect: Math.max(0.2, this.camera.aspect), fov: this.camera.fov, from: xyz(c), wall, free, ends, joints,
+        downWall: onCeiling && run.some((x) => x.surface !== 'ceiling'), // ceiling to wall: the near look
+      });
+      look = v.kind;
+      pose = { eye: new THREE.Vector3(...v.eye), target: new THREE.Vector3(...v.target) };
+    } else pose = gentleFrame(THREE, this.camera, this.controls.target, pts, { free, zoom });
     if (!pose) return false;
     // Looking up at a ceiling track: let the view go below the target while framed.
     this.controls.maxPolarAngle = Math.PI * 0.9;
     this.glide(this.pose(), pose, 900);
     this.userMoved = true;
-    return true;
+    return look || true;
   }
 
   frame(L, W, H) {
@@ -494,7 +520,9 @@ export class View3D {
     proxy.userData.face = face;
     this.root.add(proxy);
     this.pickables.push(proxy);
-    if (this.selected && this.selected.type === ref.type && this.selected.id === ref.id) {
+    // The picked item; a picked track's whole run (its joined pieces are one track).
+    const picked = this.selected && this.selected.type === ref.type && this.selected.id === ref.id;
+    if (picked || (ref.type === 'track' && this.selRun?.has(ref.id))) {
       const helper = new THREE.Box3Helper(box.expandByScalar(0.02), ACCENT);
       this.root.add(helper);
     }
@@ -806,10 +834,12 @@ export class View3D {
     // A track that runs past its wall or ceiling (an old link): drawn red until it is fixed.
     const outside = new Set(markers.filter((m) => m.key.startsWith('outside:')).map((m) => m.key.split(':')[1]));
     const sources = [];
+    this.selRun = this.selected?.type === 'track' ? new Set(runOf(L, this.selected.id)) : null;
     const place = (obj, face) => {
       this.root.add(obj);
       if (face) { obj.userData.face = face; this.wallItems.push(obj); }
     };
+    const selRun = this.selected?.type === 'track' ? runOf(L, this.selected.id) : [];
     for (const t of L.tracks) {
       const f = this.m7Frame(L, t);
       const g = this.trueFinish(trackMesh(THREE, t));
@@ -839,10 +869,15 @@ export class View3D {
         }
       }
       this.addPickable(g, { type: 'track', id: t.id }, f.face);
-      if (this.selected?.type === 'track' && this.selected.id === t.id) {
-        // End handles: drag one to make the track longer or shorter (whole metres).
+      if (this.selected?.type === 'track' && selRun.includes(t.id)) {
+        // End handles on every free end of the picked run: drag one to make that piece longer or
+        // shorter (0.1 m steps); tap one to pick that piece and end (it grows half as big again) for
+        // the direction keys.
+        const joined = linkedEnds(L, t);
         for (const [end, p] of [['start', f.a], ['end', f.b]]) {
+          if (joined.has(end)) continue;
           const h = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), new THREE.MeshBasicMaterial({ color: ACCENT, toneMapped: false }));
+          if (this.selected.id === t.id && this.selected.end === end) h.scale.setScalar(1.5);
           h.position.copy(p).addScaledVector(f.Z, -f.below / 2);
           place(h, f.face);
           this.addPickable(h, { type: 'track-end', id: t.id, end }, f.face);
@@ -874,7 +909,7 @@ export class View3D {
       const pos = g.position.clone().addScaledVector(out, lightHeightMm(l, found) / 1000);
       // A soft glow on the head while it is too small on screen to find (a ring when picked).
       const picked = this.selected?.type === 'light' && this.selected.id === l.id;
-      const mk = makeMarker(THREE, { acrossM: headAcrossMm(found) / 1000, picked, accent: '#bc603c' });
+      const mk = makeMarker(THREE, { acrossM: headAcrossMm(found) / 1000, picked, accent: `#${ACCENT.toString(16).padStart(6, '0')}` });
       mk.position.copy(pos).addScaledVector(out, -headTallMm(found) / 2000);
       mk.userData.track = t.id;
       mk.userData.light = l.id;
@@ -1324,7 +1359,7 @@ export class View3D {
 
   // Screen box (client px) of a track or light, for placing the toolbar beside it.
   screenBox(ref) {
-    const proxy = ref && this.pickables.find((p) => p.userData.ref.type === ref.type && p.userData.ref.id === ref.id);
+    const proxy = ref && this.pickables.find((p) => same(p.userData.ref, ref));
     if (!proxy) return null;
     const box = new THREE.Box3().setFromObject(proxy.userData.obj);
     const r = this.renderer.domElement.getBoundingClientRect();
@@ -1339,7 +1374,7 @@ export class View3D {
   }
 
   screenOf(ref) {
-    const proxy = this.pickables.find((p) => p.userData.ref.type === ref.type && p.userData.ref.id === ref.id);
+    const proxy = this.pickables.find((p) => same(p.userData.ref, ref));
     if (!proxy) return null;
     const v = proxy.position.clone().project(this.camera);
     const r = this.renderer.domElement.getBoundingClientRect();

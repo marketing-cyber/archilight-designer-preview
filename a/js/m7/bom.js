@@ -1,7 +1,7 @@
 // M7 suggested parts list. partsList(layout) -> [{ code, name, qty, why, confirmed }].
 // Every line is a real catalogue code except the power supply line (code null).
 import { TRACKS, ACCESSORIES, variantByCode } from './catalog.js';
-import { trackPieces, runs, linkedEnds, pointOf } from './layout.js';
+import { trackPieces, buyNote, runs, linkedEnds, pointOf, metres, roundLength } from './layout.js';
 import { FEED_MAX_W, SUPPLY_HEADROOM, SUPPLY_SIZES_W } from './constants.js';
 
 export { runs } from './layout.js';
@@ -29,6 +29,7 @@ function jointKey(L, t, k) {
 export function partsList(L) {
   const lines = new Map();
   const corners = new Set();
+  const pieceUsers = new Map();
   const add = (group, code, name, why, confirmed, qty = 1) => {
     if (qty <= 0) return;
     const key = `${code}|${name}`;
@@ -61,8 +62,13 @@ export function partsList(L) {
       const pieces = trackPieces(t.lengthMm);
       for (const len of pieces) {
         const piece = spec.pieces.find(p => p.lengthMm === len);
-        add('piece', piece.code, `${TRACK_WORD[t.type]}, ${len / 1000} m${finish ? `, ${finish}` : ''}`,
-          'Track pieces for the track length (tracks cannot be cut)', true);
+        const name = `${TRACK_WORD[t.type]}, ${len / 1000} m${finish ? `, ${finish}` : ''}`;
+        add('piece', piece.code, name, buyNote(t.lengthMm), true);
+        const key = `${piece.code}|${name}`;
+        if (!pieceUsers.has(key)) pieceUsers.set(key, { runs: new Set(), tracks: new Map(), lengthMm: len });
+        const users = pieceUsers.get(key);
+        users.runs.add(run[0]);
+        users.tracks.set(t.id, t.lengthMm);
       }
       const joints = pieces.length - 1;
       addPart('joint', byRole(t.type, 'joint'), 'Holds two track pieces together', joints);
@@ -89,6 +95,16 @@ export function partsList(L) {
     const size = SUPPLY_SIZES_W.find(w => w >= need - 1e-9) ?? SUPPLY_SIZES_W.at(-1);
     add('supply', null, `48V power supply, about ${size} W (model to be confirmed by Archilight)`,
       `One per power feed, sized for the lights plus ${Math.round((SUPPLY_HEADROOM - 1) * 100)}% spare`, false, feeds);
+  }
+
+  // A piece line used by one track keeps that track's needed / buy note; by several tracks of one
+  // run, it lists their needs; shared by several runs (the user's tracks), it says how many.
+  for (const [key, { runs: used, tracks, lengthMm }] of pieceUsers) {
+    const line = lines.get(key);
+    if (used.size > 1) line.why = `For ${used.size} tracks, cut to length on site`;
+    else if (tracks.size > 1) {
+      line.why = `Needed ${[...tracks.values()].map(mm => `${metres(roundLength(mm))} m`).join(' + ')}, buy ${line.qty} × ${metres(lengthMm)} m`;
+    }
   }
 
   return [...lines.values()]

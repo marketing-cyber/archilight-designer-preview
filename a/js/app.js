@@ -7,7 +7,8 @@ import { trackRows, partRows, quoteText, issueWhere } from './inroom.js';
 import { wallFeatures, furnitureFor } from './furniture.js';
 import { DISTRIBUTOR, ENQUIRY_URL } from './schedule.js';
 import { encodeState, decodeState } from './state.js';
-import { removeLight, removeTrack, surfaceSize } from './m7/layout.js';
+import { removeLight, removeTrack, surfaceSize, metres, runs } from './m7/layout.js';
+import { grow, growOptions, GROW_STEP_MM } from './m7/grow.js';
 import { check } from './m7/rules.js';
 import { variantByCode } from './m7/catalog.js';
 import { photoFor, moodFor } from './m7/photos.js';
@@ -65,6 +66,12 @@ function commit(next, notices = [], { record = true, prev = app.state, hint = nu
 function undo() {
   const prev = app.history.pop();
   if (!prev) return;
+  // Undo took away the picked tip piece: the rest of its run stays picked (no end).
+  const ref = app.selected;
+  if (ref?.type === 'track' && !prev.tracks.some((t) => t.id === ref.id)) {
+    const rest = T.runOf(app.state, ref.id).find((x) => prev.tracks.some((t) => t.id === x));
+    app.selected = rest ? { type: 'track', id: rest } : null;
+  }
   commit(prev, [], { record: false });
   toast('Undone.');
 }
@@ -103,18 +110,21 @@ function addTrack(shape = 'straight') {
   const id = r.ids[0];
   app.selected = { type: 'track', id };
   app.focus = id;
-  app.focusZoom = true;
+  app.focusZoom = 'look'; // look up at it from standing height (view3d focusTrack)
   const name = SHAPE_CARDS.find((c) => c.shape === shape)?.name || 'Track';
   const how = shape === 'straight' ? 'Drag a round end to change its length.' : 'Drag it to move it as a whole.';
   commit(r.layout, [], { hint: { text: `${shape === 'straight' ? 'Track' : name} added.${r.notice ? ` ${r.notice}` : ''} ${how}` } });
   return toast(`${shape === 'straight' ? 'Track' : name} added.`);
 }
 
+// A track is all its joined pieces: removing it removes them all, with their lights.
+const removeRun = (L, id) => T.runOf(L, id).reduce((M, x) => removeTrack(M, x), L);
+
 function removeSelected() {
   const ref = app.selected;
   if (!ref) return;
   app.selected = null;
-  if (ref.type === 'track') { commit(removeTrack(app.state, ref.id)); toast('Track and its lights removed. Undo brings them back.'); }
+  if (ref.type === 'track') { commit(removeRun(app.state, ref.id)); toast('Track and its lights removed. Undo brings them back.'); }
   else if (ref.type === 'light') commit(removeLight(app.state, ref.id));
 }
 
@@ -139,7 +149,7 @@ function removeRow(key) {
 function render() { keepFocus(() => { renderSpace(); renderShop(); }); renderStage(); }
 
 // Rendering replaces controls: give focus back to the same control, found by its data-* identity.
-const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id'];
+const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id'];
 function keepFocus(fn) {
   const el = document.activeElement;
   const scope = el && el !== document.body && el.closest('#shop, #stage-editor, #stage-tools, #room-sheet');
@@ -198,47 +208,64 @@ function setSize(field, value) {
 }
 
 // Step 2: the tracks in the room, the selected one's settings, and "Add a track".
-const trackNo = (L, id) => `Track ${L.tracks.findIndex((t) => t.id === id) + 1}`;
+// Track numbers count runs (joined pieces are one track).
+const trackNo = (L, id) => `Track ${T.runNo(L, id)}`;
 const FINISH_WORD = { F09: 'Black', F04: 'White' };
 const finishDot = (c, name = FINISH_WORD[c] || c) => `<span class="swatch dot" style="background:${C.swatch(c)}" role="img" aria-label="${esc(name)}" title="${esc(name)}"></span>`;
 const MOUNT_INFO = () => popText(...MOUNT_CARDS.map((c) => `<b>${esc(c.name)}</b>: ${esc(c.line.toLowerCase())}.`));
 
+// The picked track's card. A run of joined pieces is one track: its name and total length, its fitting
+// on every piece; its length and place change with the keys at an end, so those fields are left out.
+const RUN_KEYS_LINE = 'Use the keys at an end to make it longer, shorter or turn it.';
 function trackEditor(t) {
   const L = app.state;
-  const fields = T.placeFields(L, t.id).filter((f) => f.key !== 'length');
-  const issues = check(L).filter((i) => i.where.track === t.id && !i.where.light);
-  const m = t.lengthMm / 1000;
-  const lim = T.lengthLimit(L, t.id);
-  return `<div class="editor track-editor" role="group" aria-label="${esc(`Selected: ${T.trackName(t)}`)}">
-    <p class="editor-name"><span class="track-no" aria-hidden="true">${L.tracks.findIndex((x) => x.id === t.id) + 1}</span>${esc(trackNo(L, t.id))} ${finishDot(t.finish)}</p>
-    ${mountCards(t.type, `data-track="${t.id}" data-mount`, 'Fitting', 'edit-mount')}
-    <div class="length-step" role="group" aria-label="Length">
-      ${icon('size', 'Length')}
-      <button type="button" class="step-button" data-track="${t.id}" data-length="${m - 1}" aria-label="One metre shorter" title="One metre shorter" data-tip${m <= 1 ? ' disabled' : ''}>${icon('minus')}</button>
-      <output aria-live="polite">${m} m</output>
-      <button type="button" class="step-button" data-track="${t.id}" data-length="${m + 1}" aria-label="One metre longer" title="${esc(lim.full ? lim.why : 'One metre longer')}" data-tip${lim.full ? ' disabled' : ''}>${icon('plus')}</button>
-    </div>
-    ${t.type === 'M7H' ? `<div class="dims two"><label title="How far it hangs down from the ceiling">Drop (cm)<input type="number" inputmode="numeric" step="1" min="0" name="track-drop" data-track="${t.id}" data-place="drop" value="${cm(t.dropMm)}"></label></div>` : ''}
-    ${exact('exact-track', `<label>Where<select name="track-surface" data-track="${t.id}" data-field="track-surface">${options(Object.entries(T.SURFACE_NAMES), t.surface)}</select></label><div class="dims two">${fields.map((f) => `<label>${esc(f.label)} (cm)<input type="number" inputmode="numeric" step="1" name="track-${f.key}" data-track="${t.id}" data-place="${f.key}" value="${cm(f.mm)}"></label>`).join('')}</div>`)}
+  const run = T.isRun(L, t.id), ids = T.runOf(L, t.id);
+  const name = T.runName(L, t.id);
+  const issues = check(L).filter((i) => ids.includes(i.where.track) && !i.where.light);
+  return `<div class="editor track-editor" role="group" aria-label="${esc(`Selected: ${name}`)}">
+    <p class="editor-name"><span class="track-no" aria-hidden="true">${T.runNo(L, t.id)}</span>${esc(trackNo(L, t.id))}${run ? `<span class="run-length">${metres(T.runLength(L, t.id))} m</span>` : ''} ${finishDot(t.finish)}</p>
+    ${run ? `<p class="muted small run-name">${esc(name)}</p>` : ''}
+    ${mountCards(t.type, `data-track="${t.id}" data-mount`, 'Fitting', 'edit-mount', (type) => T.runMountWhyNot(L, t.id, type))}
+    ${run ? `<p class="run-keys">${esc(RUN_KEYS_LINE)}</p>${dropField(t)}` : pieceFields(L, t)}
     ${issues.map((i) => `<p class="warning ${i.severity}">${esc(i.message)}</p>`).join('')}
     <div class="actions">${L.lights.filter((l) => l.track === t.id).length > 1 ? `<button type="button" class="with-icon" data-track="${t.id}" data-action="space-evenly" title="Space the lights evenly">${icon('even')}<span>Space evenly</span></button>` : ''}<button type="button" data-action="deselect">Done</button></div>
   </div>`;
+}
+
+// A hanging track's drop (on a run: every piece, see onChange).
+const dropField = (t) => (t.type === 'M7H' ? `<div class="dims two"><label title="How far it hangs down from the ceiling">Drop (cm)<input type="number" inputmode="numeric" step="1" min="0" name="track-drop" data-track="${t.id}" data-place="drop" value="${cm(t.dropMm)}"></label></div>` : '');
+
+// A lone track's length -/+, drop and "Exact position".
+function pieceFields(L, t) {
+  const fields = T.placeFields(L, t.id).filter((f) => f.key !== 'length');
+  const steps = T.lengthSteps(t), lim = T.lengthLimit(L, t.id);
+  return `<div class="length-step" role="group" aria-label="Length">
+      ${icon('size', 'Length')}
+      <button type="button" class="step-button" data-track="${t.id}" data-length="${steps.less === null ? '' : metres(steps.less)}" aria-label="Half a metre shorter" title="Half a metre shorter" data-tip${steps.less === null ? ' disabled' : ''}>${icon('minus')}</button>
+      <output aria-live="polite">${metres(t.lengthMm)} m</output>
+      <button type="button" class="step-button" data-track="${t.id}" data-length="${metres(steps.more)}" aria-label="Half a metre longer" title="${esc(lim.full ? lim.why : 'Half a metre longer')}" data-tip${lim.full ? ' disabled' : ''}>${icon('plus')}</button>
+    </div>
+    ${dropField(t)}
+    ${exact('exact-track', `<label>Where<select name="track-surface" data-track="${t.id}" data-field="track-surface">${options(Object.entries(T.SURFACE_NAMES), t.surface)}</select></label><div class="dims two">${fields.map((f) => `<label>${esc(f.label)} (cm)<input type="number" inputmode="numeric" step="1" name="track-${f.key}" data-track="${t.id}" data-place="${f.key}" value="${cm(f.mm)}"></label>`).join('')}</div>`)}`;
 }
 
 // "Exact position": typed numbers and the surface choice, closed until opened (the keyboard path).
 const exact = (id, html) => `<details class="exact" id="${id}"${app.exact?.[id] ? ' open' : ''}><summary>Exact position</summary>${html}</details>`;
 
 // Picture cards: how a track is fitted (one is chosen, with a tick); the lines behind (i).
-function mountCards(chosen, attrs, label, id) {
+// `whyNot(type)`: a reason that fitting cannot be chosen here; that card is dimmed (aria-disabled) and
+// a tap says why in the hint line.
+function mountCards(chosen, attrs, label, id, whyNot = () => null) {
   return `<div class="pick-label"><span id="${id}">${esc(label)}</span>${infoButton(`${id}-info`, 'About the fittings', MOUNT_INFO())}</div>
     <div class="pick-cards" role="group" aria-labelledby="${id}">${MOUNT_CARDS.map((c) => {
-      const on = c.type === chosen;
-      return `<button type="button" class="pick-card${on ? ' is-chosen' : ''}" ${attrs}="${c.type}" aria-pressed="${on}" title="${esc(c.line)}">${on ? `<span class="result-marker">${icon('check')}</span>` : ''}${mountDrawing(c.type)}<span class="pick-name">${esc(c.name)}</span></button>`;
+      const on = c.type === chosen, why = on ? null : whyNot(c.type);
+      return `<button type="button" class="pick-card${on ? ' is-chosen' : ''}" ${attrs}="${c.type}" aria-pressed="${on}" title="${esc(why || c.line)}"${why ? ' aria-disabled="true"' : ''}>${on ? `<span class="result-marker">${icon('check')}</span>` : ''}${mountDrawing(c.type)}<span class="pick-name">${esc(c.name)}</span></button>`;
     }).join('')}</div>`;
 }
 
-// One track as a small picture: how it is fitted, its length, its colour.
-const trackChip = (t, sel) => `<button type="button" class="track-chip" data-track="${t.id}" data-action="select-track" aria-pressed="${sel}" aria-label="${esc(`${trackNo(app.state, t.id)}: ${T.trackName(t)}`)}" title="${esc(`${trackNo(app.state, t.id)}: ${T.trackName(t)}`)}"><span class="track-no" aria-hidden="true">${app.state.tracks.findIndex((x) => x.id === t.id) + 1}</span>${mountDrawing(t.type, '')}<span class="track-len">${t.lengthMm / 1000} m</span>${finishDot(t.finish)}${icon('edit', '', 'edit-cue')}</button>`;
+// One track (a run of joined pieces: its row from trackRows) as a small picture: how it is fitted,
+// its total length, its colour.
+const trackChip = (r, t, sel) => `<button type="button" class="track-chip" data-track="${r.id}" data-action="select-track" aria-pressed="${sel}" aria-label="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}" title="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}"><span class="track-no" aria-hidden="true">${T.runNo(app.state, r.id)}</span>${mountDrawing(t.type, '')}<span class="track-len">${metres(r.lengthMm)} m</span>${finishDot(t.finish)}${icon('edit', '', 'edit-cue')}</button>`;
 
 const ICON = { prev: icon('prev'), next: icon('next'), check: icon('check') };
 // Simple drawings per light type: only if a catalogue photo is missing (js/m7/photos.js).
@@ -288,7 +315,7 @@ function shapeCard(c) {
   const info = popText(`<b>${esc(name)}</b>`, esc(`${c.label}.`),
     c.shape === 'straight' ? 'Drop it on the ceiling or a wall. Drag a round end to change its length.' : 'It starts on the ceiling.',
     'New tracks are black, on the ceiling surface. Pick it in the room to change its fitting or colour.',
-    'Tracks come in 1, 2 and 3 m pieces and cannot be cut.');
+    'Tracks come in 1, 2 and 3 m pieces and are cut to length on site.');
   return `<div class="result-wrap"><button type="button" class="result track-card" data-add-shape="${c.shape}" data-drag-shape="${c.shape}" data-drag-name="${esc(name)}" aria-label="${esc(`Add a ${name.toLowerCase()}`)}">
       <span class="result-photo">${shapeDrawing(c.shape)}</span>
       <span class="result-text"><span class="result-name">${esc(c.shape === 'straight' ? 'Straight' : c.name)}</span><small>${SHAPE_SIZE[c.shape] || ''}</small></span>
@@ -366,8 +393,20 @@ const TOOL_ICON = {
   copy: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>',
   colour: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>',
   remove: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  // The direction keys at a picked track end (js/m7/grow.js DIRS).
+  on: '<path d="M4 12h15"/><path d="M14 7l5 5-5 5"/>',
+  left: '<path d="M17 20v-7a3 3 0 0 0-3-3H5"/><path d="M9 6 5 10l4 4"/>',
+  right: '<path d="M7 20v-7a3 3 0 0 1 3-3h9"/><path d="M15 6l4 4-4 4"/>',
+  down: '<path d="M3 5h13v14"/><path d="M11 14l5 5 5-5"/>',
+  up: '<path d="M8 21V7h12"/><path d="M16 3l4 4-4 4"/>',
+  back: '<path d="M4 5v14"/><path d="M20 12H8"/><path d="M12 8l-4 4 4 4"/>',
 };
-const tool = (key, label, extra = '') => `<button type="button" class="tool" data-tool="${key}"${extra}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${TOOL_ICON[key]}</svg><span>${label}</span></button>`;
+const GROW_LABEL = { on: 'Straight on', left: 'Turn left', right: 'Turn right', down: 'Down the wall', up: 'Up to the ceiling', back: 'Shorter' };
+const toolSvg = (key) => `<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">${TOOL_ICON[key]}</svg>`;
+const tool = (key, label, extra = '') => `<button type="button" class="tool" data-tool="${key}"${extra}>${toolSvg(key)}<span>${label}</span></button>`;
+// A direction key: dimmed, with the reason as its title, where that way does not fit.
+// aria-disabled, not disabled: a tap still answers (touch has no hover title) by saying why in the hint.
+const growKey = (o) => `<button type="button" class="tool" data-grow="${o.dir}"${o.ok ? '' : ` aria-disabled="true" title="${esc(o.why || '')}"`}>${toolSvg(o.dir)}<span>${GROW_LABEL[o.dir]}</span></button>`;
 
 function toolsHtml() {
   const L = app.state, ref = app.selected;
@@ -375,7 +414,10 @@ function toolsHtml() {
     const t = L.tracks.find((x) => x.id === ref.id);
     if (!t) return '';
     const sw = [['F04', 'White'], ['F09', 'Black']].map(([c, n]) => `<button type="button" class="swatch" data-finish="${c}" data-track="${t.id}" aria-pressed="${t.finish === c}" title="${n}" aria-label="${n}" style="background:${C.swatch(c)}"></button>`).join('');
-    return { label: T.trackName(t), html: `${tool('turn', 'Turn')}${tool('copy', 'Copy')}${tool('colour', 'Colour', ` aria-expanded="${app.colours}"`)}${tool('remove', 'Remove')}`, sw };
+    const keys = ref.end ? growOptions(L, t.id, ref.end).map(growKey).join('') : '';
+    // A run turns and grows with the keys at its ends: no Turn or Copy for it.
+    const lone = T.isRun(L, t.id) ? '' : `${tool('turn', 'Turn')}${tool('copy', 'Copy')}`;
+    return { label: T.runName(L, t.id), keys, html: `${lone}${tool('colour', 'Colour', ` aria-expanded="${app.colours}"`)}${tool('remove', 'Remove')}`, sw };
   }
   if (ref?.type === 'light') {
     const l = L.lights.find((x) => x.id === ref.id);
@@ -395,7 +437,7 @@ function renderTools() {
   el.classList.toggle('is-static', app.view3dFailed);
   if (!t) { el.innerHTML = ''; return; }
   el.setAttribute('aria-label', t.label);
-  el.innerHTML = `<div class="tools-row">${t.html}</div>${app.colours ? `<div class="tool-swatches" role="group" aria-label="Colour">${t.sw}</div>` : ''}`;
+  el.innerHTML = `${t.keys ? `<div class="tools-row grow-keys" role="group" aria-label="Grow this end">${t.keys}</div>` : ''}<div class="tools-row">${t.html}</div>${app.colours ? `<div class="tool-swatches" role="group" aria-label="Colour">${t.sw}</div>` : ''}`;
   placeTools();
 }
 
@@ -407,7 +449,8 @@ function placeTools() {
   if (!el || el.hidden || app.view3dFailed || !app.view3d) return;
   const busy = Boolean(app.dragStart || app.card?.active || app.view3d.moving);
   el.classList.toggle('is-busy', busy);
-  const s = app.view3d.screenBox(app.selected);
+  const ref = app.selected;
+  const s = (ref?.end && app.view3d.screenBox({ type: 'track-end', id: ref.id, end: ref.end })) || app.view3d.screenBox(ref);
   const box = $('.stage-view').getBoundingClientRect();
   if (!s) return;
   const w = el.offsetWidth, h = el.offsetHeight, gap = 14;
@@ -421,6 +464,12 @@ function placeTools() {
   } else top = (y0 + y1) / 2 > box.height / 2 ? 8 : box.height - h - 8; // no room: the edge further from it
   left = Math.min(Math.max(8, left), box.width - w - 8);
   top = Math.min(Math.max(8, top), box.height - h - 8);
+  // Never over the hint pill: below it when they would meet.
+  const hint = $('#hint');
+  if (hint && hint.textContent) {
+    const hb = hint.getBoundingClientRect(), hl = hb.left - box.left, hr = hb.right - box.left, ht = hb.top - box.top, hbm = hb.bottom - box.top;
+    if (hb.height && left < hr && left + w > hl && top < hbm && top + h > ht) top = hbm + 8;
+  }
   el.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
 }
 
@@ -428,7 +477,8 @@ function hintNow() {
   if (app.live) return app.live;
   if (app.hint) return app.hint;
   const ref = app.selected;
-  if (ref?.type === 'track') return { text: 'Drag to move it, or onto a wall. Drag a round end to resize.' };
+  if (ref?.type === 'track' && ref.end) return { text: `Each key adds ${metres(GROW_STEP_MM)} m at this end, or takes it off.` };
+  if (ref?.type === 'track') return { text: 'Drag to move it, or onto a wall. Drag a round end to resize, or tap it to grow the track.' };
   if (ref?.type === 'light') return { text: 'Drag the light along its track.' };
   return { text: '' }; // nothing picked: the Add tab says what to do
 }
@@ -458,6 +508,20 @@ function onTool(name) {
     return commit(r.layout, [], { hint: r.notice ? { text: r.notice } : null });
   }
   return undefined;
+}
+
+// A direction key: one step from the picked end (one Undo step). The new tip stays picked, so the
+// next press goes on from there; a refusal changes nothing and the hint line says why. No camera move.
+function onGrow(dir) {
+  const ref = app.selected;
+  if (ref?.type !== 'track' || !ref.end) return undefined;
+  const r = grow(app.state, ref.id, ref.end, dir);
+  if (r.layout === app.state) {
+    app.hint = { text: r.notice || T.DOES_NOT_FIT, bad: true };
+    return renderHint();
+  }
+  app.selected = { type: 'track', id: r.id, end: r.end };
+  return commit(r.layout, [], { hint: r.notice ? { text: r.notice } : null });
 }
 
 const cards = new WeakMap();
@@ -552,7 +616,8 @@ function renderAdd() {
   if (focused) $('#search').focus();
 }
 
-const itemCount = (L = app.state) => L.tracks.length + L.lights.length;
+// Joined pieces count as one track.
+const itemCount = (L = app.state) => runs(L).length + L.lights.length;
 
 // List tab: everything in the room (tracks with their lights), the checks, then the parts and the quote.
 function renderList() {
@@ -569,7 +634,7 @@ function renderList() {
     ${rows.length ? `<ul class="picks">${rows.map((r) => {
       const tr = L.tracks.find((x) => x.id === r.id);
       return `<li class="track-row">
-        <div class="track-row-head">${trackChip(tr, app.selected?.type === 'track' && app.selected.id === r.id)}${iconButton('remove', `Remove ${trackNo(L, r.id)} and its lights`, `data-track="${r.id}" data-action="remove-track-row"`)}</div>
+        <div class="track-row-head">${trackChip(r, tr, app.selected?.type === 'track' && r.pieces.includes(app.selected.id))}${iconButton('remove', `Remove ${trackNo(L, r.id)} and its lights`, `data-track="${r.id}" data-action="remove-track-row"`)}</div>
         ${r.lights.length ? `<ul class="picks nested">${r.lights.map(lightRow).join('')}</ul>` : '<p class="meta empty-track">No lights yet</p>'}
       </li>`;
     }).join('')}</ul>` : ''}
@@ -652,7 +717,7 @@ function partsHtml() {
   const parts = partRows(app.state);
   return `<div class="parts" id="parts"${app.partsOpen ? '' : ' hidden'}>
     <ul class="parts-list">${parts.map((x) => `<li><span class="qty">${x.qty} ×</span><span><span class="part-name">${esc(x.name)}</span>${code(x.code)}<small class="why">${esc(x.why)}</small></span></li>`).join('')}</ul>
-    <p class="muted small">Tracks come in 1, 2 and 3 m pieces and cannot be cut. Lines marked “to be confirmed” are our best guess until Archilight checks them.</p>
+    <p class="muted small">Tracks come in 1, 2 and 3 m pieces and are cut to length on site. Lines marked “to be confirmed” are our best guess until Archilight checks them.</p>
   </div>`;
 }
 
@@ -690,8 +755,10 @@ async function ensure3d() {
   try {
     const { View3D } = await import('./view3d.js');
     app.view3d = new View3D($('#view3d'), {
-      onSelect: (ref) => select(ref ? { type: ref.type === 'track-end' ? 'track' : ref.type, id: ref.id } : null),
+      // A tap on a picked track's round end picks that end (the direction keys show).
+      onSelect: (ref) => select(!ref ? null : ref.type === 'track-end' ? { type: 'track', id: ref.id, end: ref.end } : { type: ref.type, id: ref.id }),
       onFrame: placeTools,
+      toolsShown: () => !$('#stage-tools').hidden,
       onCloseUp: () => { app.closeHinted = true; if (app.hint?.text === CLOSE_HINT()) { app.hint = null; renderHint(); } },
       onMove: (ref, target) => {
         app.dragStart ||= app.state;
@@ -755,19 +822,40 @@ function draw3d() {
   app.view3d.update(T.sceneInputs(app.state), { day: app.day, noWindow: !app.windowed, inCeiling: app.inCeiling, levels: app.lightsOn ? { ambient: 1, task: 1, accent: 1, decor: 1 } : { ambient: 0, task: 0, accent: 0, decor: 0 } });
   // A track or light just picked or added: bring its track into view if it is not (after the room is
   // drawn). Picking never turns the view; adding may move nearer to lights too small to see.
-  if (app.focus) { app.view3d.focusTrack(app.focus, freeView(), app.focusZoom); app.focus = null; app.focusZoom = false; }
+  if (app.focus) {
+    const done = app.view3d.focusTrack(app.focus, freeView({ above: app.focusZoom === 'look' }), app.focusZoom);
+    if (app.focusZoom === 'look') app.lastLook = done; // 'corner' or 'near' (screenshot checks)
+    app.focus = null; app.focusZoom = false;
+  }
 }
 
 // The part of the 3D view the light or track card does not cover (above it or beside it), so the
 // framed track is not hidden behind the card. -1 to 1 each way, as the camera sees it.
-function freeView() {
+// `above` (looking up at a new track, which then sits high): the part above the card when it is
+// big enough, and below the hint pill and above the view's bar (on a phone they cover a lot of it).
+function freeView({ above: up = false } = {}) {
   const ed = $('#stage-editor'), view = $('#view3d');
-  if (!ed || ed.hidden || !view) return null;
-  const a = view.getBoundingClientRect(), e = ed.getBoundingClientRect();
-  if (!a.width || !a.height || e.top >= a.bottom || e.bottom <= a.top || e.left >= a.right || e.right <= a.left) return null;
-  const above = (e.top - a.top) / a.height, beside = (a.right - e.right) / a.width;
-  if (Math.max(above, beside) < 0.3) return null;
-  return above >= beside ? { x0: -1, x1: 1, y0: 1 - 2 * above, y1: 1 } : { x0: 1 - 2 * beside, x1: 1, y0: -1, y1: 1 };
+  if (!view) return null;
+  const a = view.getBoundingClientRect();
+  if (!a.width || !a.height) return null;
+  let f = null;
+  const e = ed && !ed.hidden ? ed.getBoundingClientRect() : null;
+  if (e && !(e.top >= a.bottom || e.bottom <= a.top || e.left >= a.right || e.right <= a.left)) {
+    const above = (e.top - a.top) / a.height, beside = (a.right - e.right) / a.width;
+    if (Math.max(above, beside) >= 0.3) {
+      // The bigger part; looking up, the part above whenever it is big enough.
+      const useAbove = above >= beside || (up && above >= 0.3);
+      f = useAbove ? { x0: -1, x1: 1, y0: 1 - 2 * above, y1: 1 } : { x0: 1 - 2 * beside, x1: 1, y0: -1, y1: 1 };
+    }
+  }
+  if (!up) return f;
+  f = f || { x0: -1, x1: 1, y0: -1, y1: 1 };
+  const hint = $('#hint'), bar = $('.stage-bar');
+  const h = hint?.textContent && !hint.hidden ? hint.getBoundingClientRect() : null;
+  const b = bar ? bar.getBoundingClientRect() : null;
+  const y1 = h && h.bottom > a.top && h.top < a.bottom ? Math.min(f.y1, 1 - (2 * (h.bottom + 8 - a.top)) / a.height) : f.y1;
+  const y0 = b && b.top < a.bottom && b.bottom > a.top ? Math.max(f.y0, -1 + (2 * (a.bottom - b.top + 8)) / a.height) : f.y0;
+  return y1 - y0 >= 0.6 ? { ...f, y0, y1 } : f;
 }
 
 // The track of a picked track or light, to frame in the room.
@@ -797,7 +885,8 @@ function select(ref) {
   app.selected = ref;
   app.hint = null;
   // Said once, the first time a track or light is picked.
-  if (ref && !app.closeHinted && app.view3d && !app.view3dFailed) { app.closeHinted = true; app.hint = { text: CLOSE_HINT() }; }
+  // (Not on an end pick: the grow hint says what the keys do; this one waits for another pick.)
+  if (ref && !ref.end && !app.closeHinted && app.view3d && !app.view3dFailed) { app.closeHinted = true; app.hint = { text: CLOSE_HINT() }; }
   app.focus = trackOf(ref) ?? null;
   app.focusZoom = false;
   keepFocus(renderShop);
@@ -834,6 +923,7 @@ function onClick(e) {
   if (!b) return undefined;
   const d = b.dataset;
   if (d.tool) return onTool(d.tool);
+  if (d.grow) return onGrow(d.grow);
   if (d.lightFinish && d.light) { app.colours = false; return commit(T.setLightFinish(app.state, d.light, d.lightFinish)); }
   if (d.room) return pickRoom(d.room);
   if (d.roomStep) {
@@ -848,9 +938,13 @@ function onClick(e) {
   }
   if (d.pick) return select({ type: d.pick, id: d.id });
   if (d.step) return stepRow(d.row, Number(d.step));
-  if (d.finish && d.track) { app.colours = false; return commit(T.setTrackFinish(app.state, d.track, d.finish)); }
+  if (d.finish && d.track) { app.colours = false; return commit(T.runOf(app.state, d.track).reduce((M, x) => T.setTrackFinish(M, x, d.finish), app.state)); }
   if (d.addShape) return addTrack(d.addShape);
-  if (d.mount && d.track) return commit(T.setMount(app.state, d.track, d.mount));
+  if (d.mount && d.track) {
+    const why = T.runMountWhyNot(app.state, d.track, d.mount);
+    if (why) { app.hint = { text: why, bad: true }; return renderHint(); }
+    return commit(T.setRunMount(app.state, d.track, d.mount));
+  }
   if (d.length && d.track) return commit(T.setPlace(app.state, d.track, 'length', Number(d.length) * 1000));
   if (d.remove) return removeRow(d.remove);
   switch (d.action) {
@@ -862,7 +956,7 @@ function onClick(e) {
     case 'quote': return askQuote();
     case 'toggle-parts': app.partsOpen = !app.partsOpen; return keepFocus(renderShop);
     case 'remove-track': case 'remove-light': return removeSelected();
-    case 'remove-track-row': app.selected = { type: 'track', id: d.track }; return removeSelected();
+    case 'remove-track-row': app.selected = { type: 'track', id: d.track }; return removeSelected(); // the whole run
     case 'clear-all':
       app.selected = null;
       commit({ ...app.state, tracks: [], lights: [] });
@@ -892,7 +986,7 @@ function onChange(e) {
     if (t.name === 'light-tilt') return commit(T.setAim(L, d.light, 'wall', Number(t.value)));
   }
   if (d.track && d.place) {
-    if (d.place === 'drop') return commit(T.setTrackDrop(L, d.track, Number(t.value) * 10));
+    if (d.place === 'drop') return commit(T.runOf(L, d.track).reduce((M, x) => T.setTrackDrop(M, x, Number(t.value) * 10), L)); // the whole run
     if (t.value === '') return render();
     return commit(T.setPlace(L, d.track, d.place, Number(t.value) * 10));
   }
@@ -1017,6 +1111,8 @@ function endCard(drop) {
   if (app.view3d) app.view3d.ghost = null;
   if (r?.ok && c.shape) {
     app.selected = { type: 'track', id: r.trackId };
+    app.focus = r.trackId;
+    app.focusZoom = 'look';
     commit(r.layout, [], { hint: { text: `${r.notice ? `${r.notice} ` : ''}${c.shape === 'straight' ? 'Drag a round end to change its length.' : 'Drag it to move it as a whole.'}` } });
     toast(`${c.name} added.`);
     return;
@@ -1128,6 +1224,7 @@ window.__planner = {
   hint: () => $('#hint').textContent,
   look: (eye, target) => app.view3d?.look(eye, target),
   focusTrack: (id) => app.view3d?.focusTrack(id),
+  lastLook: () => app.lastLook ?? null,
   get view3d() { return app.view3d; },
   get selected() { return app.selected; },
   get state() { return app.state; },

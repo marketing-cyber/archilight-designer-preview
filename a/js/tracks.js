@@ -7,7 +7,7 @@ import { illuminanceGrid, workBorder } from './calc.js';
 import {
   emptyLayout, resizeRoom, addTrack, longestFit, surfaceSize, moveTrack, setTrackLength, setTrackType,
   roundLength, setLightDrop, addLight, moveLight, removeLight, defaultDrop, pointOf, lightHeightMm,
-  moveTrackTo, turnTrack, dropLight, addLightAt, moveShape, runs, maxTrackLength, MIN_TRACK_MM, MAX_TRACK_MM,
+  moveTrackTo, turnTrack, dropLight, addLightAt, moveShape, runs, runOf, runLength, NOTICES, maxTrackLength, MIN_TRACK_MM, MAX_TRACK_MM, LENGTH_STEP_MM, DROP_TRACK_MM, metres,
 } from './m7/layout.js';
 import { variantByCode } from './m7/catalog.js';
 import { addShape } from './m7/shapes.js';
@@ -86,7 +86,32 @@ export function setRoomDetails(L, { ceiling, walls } = {}) {
 export const mountOf = (type) => MOUNTS.find((x) => x.type === type) || MOUNTS[0];
 const where = (surface) => (surface === 'ceiling' ? 'on the ceiling' : `on the ${SURFACE_NAMES[surface].toLowerCase()}`);
 // "Surface track on the ceiling, 2 m"; "Surface track on the back wall, upright, 1 m"
-export const trackName = (t) => `${mountOf(t.type).word} ${where(t.surface)}${t.surface !== 'ceiling' && t.axis === 'v' ? ', upright' : ''}, ${t.lengthMm / 1000} m`;
+export const trackName = (t) => `${mountOf(t.type).word} ${where(t.surface)}${t.surface !== 'ceiling' && t.axis === 'v' ? ', upright' : ''}, ${metres(t.lengthMm)} m`;
+
+// Joined pieces (a run) are one track to the user: one name, one number, one row in the list.
+// runOf (layout.js): the ids of the run that `id` is in. isRun: joined to at least one other piece.
+export { runOf, runLength };
+export const isRun = (L, id) => runOf(L, id).length > 1;
+// "Track 2": runs counted in layout order (by their first piece).
+export const runNo = (L, id) => runs(L).findIndex((g) => g.includes(id)) + 1;
+// A lone track: trackName. A run: "Surface track on the ceiling and right wall, 2.5 m" (every
+// surface once, the total length).
+export function runName(L, id) {
+  const pieces = runOf(L, id).map((x) => L.tracks.find((t) => t.id === x));
+  if (pieces.length < 2) return pieces[0] ? trackName(pieces[0]) : '';
+  const types = new Set(pieces.map((t) => t.type));
+  const words = new Set([...types].map((x) => mountOf(x).word));
+  const word = words.size === 1 ? [...words][0] : 'Track';
+  const names = [...new Set(pieces.map((t) => t.surface))].map((s) => (s === 'ceiling' ? 'ceiling' : SURFACE_NAMES[s].toLowerCase()));
+  const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+  return `${word} on the ${list}, ${metres(runLength(L, id))} m`;
+}
+// Why this fitting cannot go on the run (null: it can): Hanging track goes on the ceiling only.
+export const runMountWhyNot = (L, id, type) => (type === 'M7H'
+  && runOf(L, id).some((x) => L.tracks.find((t) => t.id === x)?.surface !== 'ceiling') ? NOTICES.hanging : null);
+// The fitting on every piece of the run (a lone track: just that one); refused (L) where it cannot go.
+export const setRunMount = (L, id, type) => (MOUNTS.some((x) => x.type === type) && !runMountWhyNot(L, id, type)
+  ? runOf(L, id).reduce((M, x) => setTrackType(M, x, type), L) : L);
 
 // The axis a new track runs along (as layout.js addTrack picks it).
 const axisFor = (L, surface) => {
@@ -94,7 +119,7 @@ const axisFor = (L, surface) => {
   return surface === 'ceiling' && size.v > size.u ? 'v' : 'u';
 };
 
-// Add a track, or say it does not fit and offer the longest whole-metre length that does (0: none).
+// Add a track, or say it does not fit and offer the longest 0.1 m length that does (0: none).
 // New tracks are black (F09): it shows best on a white ceiling and is the catalogue's common pick.
 export const DEFAULT_TRACK_FINISH = 'F09';
 export function tryAddTrack(L, { surface = 'ceiling', type = 'M7A', lengthMm = 2000, finish = DEFAULT_TRACK_FINISH } = {}) {
@@ -120,7 +145,7 @@ export function addReady(L, shape, { surface = 'ceiling', type = 'M7A', finish =
   const fit = Math.min(first.fitMm || 0, NEW_TRACK_MM);
   if (fit >= MIN_TRACK_MM) {
     const r = one(fit);
-    if (r.ids.length) return { layout: r.layout, ids: r.ids, notice: `Shortened to ${fit / 1000} m to fit.` };
+    if (r.ids.length) return { layout: r.layout, ids: r.ids, notice: `Shortened to ${metres(fit)} m to fit.` };
   }
   const where = shape === 'straight' ? 'Try another wall or a bigger room.' : 'Try a bigger room.';
   return { layout: L, ids: [], notice: `${DOES_NOT_FIT} ${where}`, bad: true };
@@ -153,7 +178,7 @@ export function setPlace(L, id, key, mm) {
   const axis = key === 'along' ? t.axis : key === 'across' ? across : null;
   if (!axis) return L;
   const u = axis === 'u' ? n : t.u, v = axis === 'v' ? n : t.v;
-  if (runs(L).some((g) => g.length > 1 && g.includes(id))) return moveShape(L, id, u - t.u, v - t.v);
+  if (isRun(L, id)) return moveShape(L, id, u - t.u, v - t.v);
   return moveTrack(L, id, u, v);
 }
 
@@ -169,23 +194,23 @@ export function snapMove(L, id, u, v) {
   };
   const su = snap(u, 'u'), sv = snap(v, 'v');
   // A joined shape (L, rectangle, ceiling to wall) moves as a whole.
-  if (runs(L).some((g) => g.length > 1 && g.includes(id))) return moveShape(L, id, su - t.u, sv - t.v);
+  if (isRun(L, id)) return moveShape(L, id, su - t.u, sv - t.v);
   return moveTrack(L, id, su, sv);
 }
 
 // Why a track cannot be longer: its surface ends there.
-export const endStop = (surface, mm) => `${surface === 'ceiling' ? 'The ceiling' : 'This wall'} ends here. Longest that fits: ${mm / 1000} m.`;
+export const endStop = (surface, mm) => `${surface === 'ceiling' ? 'The ceiling' : 'This wall'} ends here. Longest that fits: ${metres(mm)} m.`;
 
 // The length an end handle dragged to `along` asks for, and the longest that fits with the other end
-// kept where it is (0: not even 1 m fits, as in an old link; then it is not held back).
+// kept where it is (0: not even 0.3 m fits, as in an old link; then it is not held back).
 function endLength(L, t, end, along) {
   const a0 = t[t.axis], a1 = a0 + t.lengthMm;
-  const want = Math.min(MAX_TRACK_MM, Math.max(MIN_TRACK_MM, Math.round((end === 'end' ? along - a0 : a1 - along) / 1000) * 1000));
+  const want = Math.min(MAX_TRACK_MM, Math.max(MIN_TRACK_MM, Math.round((end === 'end' ? along - a0 : a1 - along) / LENGTH_STEP_MM) * LENGTH_STEP_MM));
   const max = maxTrackLength(L, t.id, end === 'end' ? 'start' : 'end');
   return { want, max, len: max ? Math.min(want, max) : want };
 }
 
-// An end handle dragged to `along` (mm on the track's axis): whole metres, the other end stays. It
+// An end handle dragged to `along` (mm on the track's axis): 0.1 m steps, the other end stays. It
 // stops where the wall or ceiling ends (wall clearance kept), like furniture against a wall.
 export function dragEnd(L, id, end, along) {
   const t = L.tracks.find((x) => x.id === id);
@@ -205,12 +230,18 @@ export function dragEndStop(L, id, end, along) {
   return r.max && r.want > r.max ? endStop(t.surface, r.max) : null;
 }
 
+// The length - / + buttons step by half a metre: `less` is null at the shortest (0.3 m), else at
+// least 0.3 m; `more` is the next length up (the longest the track can be is checked by lengthLimit).
+export function lengthSteps(t) {
+  return { less: t.lengthMm <= MIN_TRACK_MM ? null : Math.max(MIN_TRACK_MM, t.lengthMm - 500), more: t.lengthMm + 500 };
+}
+
 // The length - / + buttons: the longest the track can be (it may slide to fit), and why + is off.
 export function lengthLimit(L, id) {
   const t = L.tracks.find((x) => x.id === id);
   const max = t ? maxTrackLength(L, id) || t.lengthMm : 0;
   const full = Boolean(t) && t.lengthMm >= Math.min(max, MAX_TRACK_MM);
-  return { max, full, why: !t ? '' : max >= MAX_TRACK_MM && full ? `${MAX_TRACK_MM / 1000} m is the longest track.` : full ? endStop(t.surface, max) : '' };
+  return { max, full, why: !t ? '' : max >= MAX_TRACK_MM && full ? `${metres(MAX_TRACK_MM)} m is the longest track.` : full ? endStop(t.surface, max) : '' };
 }
 
 // Lights stay on the track; rules.js flags any that no longer fit it.
@@ -315,7 +346,7 @@ export function placeLight(L, trackId, code, name = 'This light') {
   const r = addLight(layout, id, code, finishLike(layout.tracks.find((x) => x.id === id), found.variant));
   const t = r.layout.tracks.find((x) => x.id === id);
   const fits = found.family.compat.includes(t.type);
-  const message = made ? `${name} added on a new ${t.lengthMm / 1000} m track on the ceiling.`
+  const message = made ? `${name} added on a new ${metres(t.lengthMm)} m track on the ceiling.`
     : fits ? `${name} added to the ${trackName(t).toLowerCase()}.`
       : `${name} added, but it does not fit this track. See the warning.`;
   return { layout: r.id ? spread(r.layout, id, r.id) : r.layout, id: r.id, track: id, made, message };
@@ -513,7 +544,7 @@ export function dropTrack(L, target, shape = 'straight', opts = {}) {
 
 // Where a ghost goes (room mm): a whole track (a to b), or one spot (a = b) for a light on a track.
 // A refused drop still shows where it would have gone: a bar of `lengthMm` centred on the pointer.
-export function ghostOf(L, { surface, u, v, lengthMm = MIN_TRACK_MM, axis = 'u', ok }) {
+export function ghostOf(L, { surface, u, v, lengthMm = DROP_TRACK_MM, axis = 'u', ok }) {
   const half = lengthMm / 2;
   const fake = { surface, axis, lengthMm, u: axis === 'u' ? u - half : u, v: axis === 'v' ? v - half : v, dropMm: 0 };
   return { surface, a: pointOf(L, fake, 'start'), b: pointOf(L, fake, 'end'), ok };

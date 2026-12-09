@@ -1,7 +1,7 @@
 // M7 placement checks. check(layout) -> [{ id, severity: 'problem'|'advice', where, message }].
 // Warnings never block; the page lists them and repeats them on the quote step.
 import { TRACKS, ACCESSORIES, variantByCode } from './catalog.js';
-import { surfaceSize, lightSpan, pointOf, runs, linkedEnds, trackUnderside, lightHeightMm } from './layout.js';
+import { metres as plainMetres, surfaceSize, lightSpan, pointOf, runs, linkedEnds, trackUnderside, lightHeightMm } from './layout.js';
 import { CLEAR_WALL_MM, CLEAR_OPENING_MM, HEAD_HEIGHT_MM, FEED_MAX_W } from './constants.js';
 
 export {
@@ -17,7 +17,7 @@ export const CORNER_GAP_MM = 60;
 
 const PLAIN_TYPE = { M7A: 'surface', M7E: 'recessed', M7T: 'recessed', M7H: 'hanging' };
 const profileOf = type => TRACKS.find(t => t.type === type)?.profile ?? { w: 0, h: 0 };
-const metres = mm => `${(mm / 1000).toFixed(1)} m`;
+const metres = mm => `${plainMetres(mm)} m`;
 
 export const MESSAGES = {
   outside: n => `Track ${n} runs past the wall. Make it shorter or move it.`,
@@ -59,7 +59,7 @@ function checkPlacement(L, t, out) {
   const word = surfaceWord(t.surface);
   const outside = a0 - cap('start') < 0 || a1 + cap('end') > size[along] || c - half < 0 || c + half > size[across];
   if (outside) {
-    out.push(issue('outside', 'problem', where, MESSAGES.outside(L.tracks.indexOf(t) + 1)));
+    out.push(issue('outside', 'problem', where, MESSAGES.outside(runs(L).findIndex(g => g.includes(t.id)) + 1)));
   } else {
     const clear = CLEAR_WALL_MM;
     const near = (!linked.has('start') && a0 < clear) || (!linked.has('end') && a1 > size[along] - clear)

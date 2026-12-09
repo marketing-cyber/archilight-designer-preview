@@ -50,7 +50,7 @@ export function closeDistance(fovDeg, viewH, acrossMm, px = CLOSE_PX) {
 
 const textures = new Map();
 // The marker's picture (a canvas texture, made once per colour). `ring`: a picked light.
-export function markerTexture(THREE, { ring = false, accent = '#bc603c' } = {}) {
+export function markerTexture(THREE, { ring = false, accent = '#b08d57' } = {}) {
   const key = ring ? `ring:${accent}` : 'glow';
   if (textures.has(key)) return textures.get(key);
   const n = 64, c = document.createElement('canvas');
