@@ -415,7 +415,7 @@ function resultCard(e, inRoom) {
 // The Add tab's categories: tracks first (an empty room needs one), then the light types.
 const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear', 'Linear', 'linear'], ['pendant', 'Pendant', 'pendant'], ['wallwasher', 'Wall wash', 'wallwasher'], ['other', 'Other', 'other'], ['floor', 'Floor lamp', 'floor']];
 const catNow = () => (app.query.trim() ? null : app.cat || (app.state.tracks.length ? 'spot' : 'tracks'));
-const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceiling-wall': '2 + 2 m' };
+const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceiling-wall': '2 + 2 m', 'soft-corner': '1.5 + 1.5 m, curved', 'u-shape': '1.5 + 1.5 m, curved' };
 const shapeHit = (c, q) => C.norm(q).split(' ').filter(Boolean).every((w) => C.norm(`${c.name} ${c.label} track tracks`).split(' ').some((t) => t.startsWith(w)));
 
 // A track card: the shape drawing and its name. Drag it into the room, or tap to add it.
@@ -423,6 +423,7 @@ function shapeCard(c) {
   const name = c.shape === 'straight' ? 'Straight track' : `${c.name} track`;
   const info = popText(`<b>${esc(name)}</b>`, esc(`${c.label}.`),
     c.shape === 'straight' ? 'Drop it on the ceiling or a wall. Drag a round end to change its length.' : 'It starts on the ceiling.',
+    c.shape === 'soft-corner' || c.shape === 'u-shape' ? 'The curved piece is ready-made (KC M7 Curved Track, surface or recessed). Pick a round end to add more curves.' : '',
     'New tracks are black, on the ceiling surface. Pick it in the room to change its fitting or colour.',
     'Tracks come in 1, 2 and 3 m pieces and are cut to length on site.');
   return `<div class="result-wrap"><button type="button" class="result track-card" data-add-shape="${c.shape}" data-drag-shape="${c.shape}" data-drag-name="${esc(name)}" aria-label="${esc(`Add a ${name.toLowerCase()}`)}">

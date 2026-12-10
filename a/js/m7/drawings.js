@@ -1,13 +1,11 @@
 // Simple line drawings for both M7 planners: how a track is fitted (a slice through the ceiling) and
-// the ready-made track shapes (a small room box with the track drawn in). Inline SVG strings, one
+// the ready-made track shapes (a plan of the ceiling with the track drawn on it). Inline SVG strings, one
 // style: ink lines, soft grey fills, the track in black. 96 x 64, crisp at 2x.
 const INK = '#1b1b1b';
 const SLAB = '#e4e1db';     // the ceiling in section
 const PLASTER = '#cbc6bd';  // plaster set around a trimless track
-const BACK = '#eeebe6', SIDE = '#e3dfd8', FLOOR = '#d7d2c9';
 
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-const r1 = (n) => Math.round(n * 10) / 10;
 
 // An <svg> with a plain-words label (role img), or hidden from screen readers without one.
 export function svgOf(body, label = '') {
@@ -40,24 +38,25 @@ export const MOUNT_CARDS = [
 ];
 export const mountDrawing = (type, label = MOUNT_CARDS.find((c) => c.type === type)?.label) => svgOf(`<g transform="translate(0 5)">${MOUNT_BODY[type] || MOUNT_BODY.M7A}</g>`, label);
 
-// ---- Shapes: a room box seen from the front and above, ceiling see-through -------------------------
-// Ceiling point: a along the room (0 left, 1 right), b into the room (0 front, 1 back).
-const C = (a, b) => [8 + 56 * a + 24 * b, 26 - 18 * b];
-// Back wall point: a along it, h down from the ceiling (0 top, 1 floor).
-const W = (a, h) => [32 + 56 * a, 8 + 30 * h];
-const pts = (list) => list.map(([x, y]) => `${r1(x)} ${r1(y)}`).join(' L');
-const room = `<path d="M32 8h56v30H32z" fill="${BACK}"/><path d="M8 26 32 8v30L8 56z" fill="${SIDE}"/><path d="M8 56 32 38h56L64 56z" fill="${FLOOR}"/><path d="M8 26h56l24-18" stroke-dasharray="3 3" stroke-width="1"/><path d="M64 26v30" stroke-dasharray="3 3" stroke-width="1"/>`;
-const track = (list, close = false) => `<path d="M${pts(list)}${close ? 'z' : ''}" stroke-width="3.2"/>`;
+// ---- Shapes: the ceiling seen from below, as a plan; the track a bold black line -------------------
+// One clean style for every shape: a soft ceiling panel, the track drawn on it, ends rounded.
+const PANEL = '<rect x="14" y="6" width="68" height="52" rx="3" fill="#fff" stroke="none"/>';
+const WALLBAND = '<path d="M17 6h62a3 3 0 0 1 3 3v8H14V9a3 3 0 0 1 3-3z" fill="#e2ded7" stroke="none"/><path d="M14 17h68" stroke="#cfcac2" stroke-width="1"/>';
+const line = (d) => `<path d="${d}" stroke-width="3.6"/>`;
 const SHAPE_BODY = {
-  straight: track([C(0.22, 0.5), C(0.78, 0.5)]),
-  l: track([C(0.22, 0.28), C(0.72, 0.28), C(0.72, 0.85)]),
-  rectangle: track([C(0.24, 0.25), C(0.76, 0.25), C(0.76, 0.8), C(0.24, 0.8)], true),
-  'ceiling-wall': track([C(0.5, 0.2), C(0.5, 1), W(0.5, 0.85)]),
+  straight: PANEL + line('M26 32H70'),
+  l: PANEL + line('M26 20H66V46'),
+  rectangle: PANEL + line('M26 19H70V45H26Z'),
+  'ceiling-wall': PANEL + WALLBAND + line('M48 48V17') + '<path d="M48 17V10" stroke-width="3.6" stroke-dasharray="0.1 4.6"/>',
+  'soft-corner': PANEL + line('M24 21H50A17 17 0 0 1 67 38V48'),
+  'u-shape': PANEL + line('M26 18H54A14 14 0 0 1 54 46H26'),
 };
 export const SHAPE_CARDS = [
   { shape: 'straight', name: 'Straight', label: 'A straight track across the ceiling' },
   { shape: 'l', name: 'L shape', label: 'Two tracks joined in an L on the ceiling' },
   { shape: 'rectangle', name: 'Rectangle', label: 'Four tracks joined in a rectangle on the ceiling' },
   { shape: 'ceiling-wall', name: 'Ceiling to wall', label: 'A track along the ceiling that turns down the wall' },
+  { shape: 'soft-corner', name: 'Soft corner', label: 'Two tracks joined by a wide curved piece that turns a corner on the ceiling' },
+  { shape: 'u-shape', name: 'U shape', label: 'Two tracks joined by a curved piece that turns back on the ceiling' },
 ];
-export const shapeDrawing = (shape, label = SHAPE_CARDS.find((c) => c.shape === shape)?.label) => svgOf(room + (SHAPE_BODY[shape] || SHAPE_BODY.straight), label);
+export const shapeDrawing = (shape, label = SHAPE_CARDS.find((c) => c.shape === shape)?.label) => svgOf(SHAPE_BODY[shape] || SHAPE_BODY.straight, label);

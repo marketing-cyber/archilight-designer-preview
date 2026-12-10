@@ -1,7 +1,9 @@
 // Ready-made track shapes and two-point drawing, shared by both M7 planners (moved from B's
 // m7/js/track-step.js, same behaviour). Each returns { layout, ids, notice, fitMm }: nothing is
 // placed when it does not fit, and fitMm is the longest 0.1 m length that does (0: none).
-import { addTrack, surfaceSize, roundLength, longestFit, metres, LENGTH_STEP_MM } from './layout.js';
+import { addTrack, surfaceSize, roundLength, longestFit, metres, moveShape, LENGTH_STEP_MM } from './layout.js';
+import { grow } from './grow.js';
+import { CURVE_TYPES } from './curves.js';
 
 const snap = (n) => Math.round(n / 50) * 50;
 
@@ -34,6 +36,7 @@ export function drawTrack(L, surface, start, end, { type = 'M7A', finish = 'F09'
 // shape: 'straight' (centred on `surface`, along its longer side), 'l' and 'rectangle' (centred on the
 // ceiling), 'ceiling-wall' (meets the wall given as `surface`, the back wall when it is the ceiling).
 export function addShape(L, shape, { surface = 'ceiling', type = 'M7A', finish = 'F09', lengthMm = 2000 } = {}) {
+  if (CURVED_SHAPES[shape]) return addCurved(L, shape, { type, finish });
   if (shape === 'straight') {
     const size = surfaceSize(L, surface), axis = size.u >= size.v ? 'u' : 'v';
     const fit = longestFit(L, surface, axis), len = roundLength(lengthMm);
@@ -65,4 +68,35 @@ export function addShape(L, shape, { surface = 'ceiling', type = 'M7A', finish =
     links.push({ from: 1, to: 2, end: 'end', corner: 'cornerFlat' }, { from: 2, to: 3, end: 'start', corner: 'cornerFlat' }, { from: 3, to: 0, end: 'start', corner: 'cornerFlat' });
   }
   return insert(L, specs, links);
+}
+
+// The curved shapes (M7 Curved Track, surface or recessed only; another fitting gets the surface
+// one): a straight, a catalogue bend and a straight on from it, each about 1.5 m when the room allows.
+// Built from near a corner so the second leg has room, then the whole shape is centred on the ceiling.
+export const CURVED_SHAPES = { 'soft-corner': 'C90R800', 'u-shape': 'C180R800' };
+const CURVED_LEG_MM = 1500;
+function addCurved(L, shape, { type, finish }) {
+  const fit = CURVE_TYPES.includes(type) ? type : 'M7A';
+  const size = surfaceSize(L, 'ceiling'), leg = Math.min(CURVED_LEG_MM, roundLength(size.u - 1500));
+  if (leg < 300) return noFit(L, 0);
+  // Heading +u from the front left; a left curve turns toward the back wall (v down).
+  const start = { u: 200, v: snap(size.v - 200) };
+  const first = drawTrack(L, 'ceiling', start, { ...start, u: start.u + leg }, { type: fit, finish });
+  if (!first.ids.length) return noFit(L, 0);
+  const id = first.ids[0];
+  const bent = grow(first.layout, id, 'end', 'curve-left', { curve: CURVED_SHAPES[shape] });
+  if (bent.layout === first.layout) return noFit(L, 0);
+  let layout = bent.layout;
+  for (let i = 0; i < 4; i++) {
+    const t = layout.tracks.find((x) => x.id === bent.id);
+    if (!t || t.lengthMm >= leg) break;
+    const r = grow(layout, bent.id, bent.end, 'on');
+    if (r.layout === layout) break;
+    layout = r.layout;
+  }
+  // Centre the whole shape (its two straights) on the ceiling.
+  const ts = layout.tracks.filter((x) => x.id === id || x.id === bent.id);
+  const mid = (k) => (Math.min(...ts.map((x) => x[k])) + Math.max(...ts.map((x) => x[k] + (x.axis === k ? x.lengthMm : 0)))) / 2;
+  layout = moveShape(layout, id, snap(size.u / 2 - mid('u')), snap(size.v / 2 - mid('v')));
+  return { layout, ids: [id, bent.id], notice: fit !== type ? 'Curves come in the surface and recessed tracks, so this one is on the surface.' : '', fitMm: null };
 }

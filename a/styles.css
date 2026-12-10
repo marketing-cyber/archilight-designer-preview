@@ -1036,3 +1036,24 @@ body { background: var(--white); }
 .light-chip.light-band-bright { border-left: 3px solid #bc603c; }
 .light-chip.light-band-dim .chip-word, .light-chip.light-band-bright .chip-word { color: var(--c-title); }
 .pop-note { display: block; color: var(--c-meta); font-size: 12px; line-height: 1.4; }
+
+/* Add tab: categories as equal tiles (icon over the word), four to a row, columns lined up;
+   track and product cards three to a row. */
+.cat-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.cat-chip { flex-direction: column; justify-content: center; gap: 6px; min-height: 66px; padding: 8px 4px; text-align: center; font-size: var(--fs-meta); line-height: 1.15; }
+.cat-chip .ico { width: 22px; height: 22px; }
+.card-grid, .card-grid.series-body { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 12px; }
+.card-grid .result-photo .m7-drawing { padding: 10% 4%; }
+.card-grid .result-name { font-size: var(--fs-body); }
+@media (max-width: 760px) {
+  .card-grid, .card-grid.series-body { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 8px; }
+  .cat-chip { min-height: 58px; }
+}
+/* Track cards: a quiet (i) in the corner, not a white box over the drawing. */
+.card-grid .track-card + .result-info { top: 4px; left: auto; right: 4px; }
+.card-grid .track-card + .result-info .info-btn { width: 28px; height: 28px; background: none; color: #9a958d; }
+.card-grid .track-card + .result-info .info-btn:hover, .card-grid .track-card + .result-info .info-btn[aria-expanded="true"] { background: rgb(255 255 255 / .9); color: var(--c-title); }
+.card-grid .track-card + .result-info .info-btn .ico, .card-grid .track-card + .result-info .info-btn svg { width: 16px; height: 16px; }
+.card-grid .track-card + .result-info .pop { left: auto; right: 0; }
+.card-grid .track-card .result-photo { background: #efede8; }
+.card-grid .track-card:hover .result-photo { background: #e6e2db; }
