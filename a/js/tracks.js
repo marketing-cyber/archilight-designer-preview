@@ -351,7 +351,7 @@ const byHand = (L, trackId) => ({ ...L, tracks: L.tracks.map((t) => (t.id === tr
 // A picked light: onto `trackId` if it is a track in the room, else onto a new 2 m surface track
 // on the ceiling (or the longest that fits), said in the message. A model with no order code adds
 // nothing, and no track is made for it.
-export function placeLight(L, trackId, code, name = 'This light') {
+export function placeLight(L, trackId, code, name = 'This light', finish = null) {
   const found = variantByCode(code);
   if (!found) return { layout: L, id: null, message: noCode(name) };
   let layout = L, id = L.tracks.some((t) => t.id === trackId) ? trackId : null, made = false;
@@ -362,7 +362,8 @@ export function placeLight(L, trackId, code, name = 'This light') {
     ({ layout, id } = r);
     made = true;
   }
-  const r = addLight(layout, id, code, finishLike(layout.tracks.find((x) => x.id === id), found.variant));
+  const own = finish && found.variant.finishes.some((f) => f.code === finish) ? finish : finishLike(layout.tracks.find((x) => x.id === id), found.variant);
+  const r = addLight(layout, id, code, own);
   const t = r.layout.tracks.find((x) => x.id === id);
   const fits = found.family.compat.includes(t.type);
   const message = made ? `${name} added on a new ${metres(t.lengthMm)} m track on the ceiling.`

@@ -1081,3 +1081,24 @@ body { background: var(--white); }
 .light-chip.light-band-bright { border-left: 3px solid #bc603c; }
 .light-chip.light-band-dim .chip-word, .light-chip.light-band-bright .chip-word { color: var(--c-title); }
 .pop-note { display: block; color: var(--c-meta); font-size: 12px; line-height: 1.4; }
+
+/* Track shape (i): a big photo of the real track, specs, what the shape is made of, and its options. */
+.pop:has(.track-pop) { width: min(300px, calc(100vw - 32px)); }
+.track-pop .prod-pop-head { grid-template-columns: 1fr; }
+.track-pop .prod-pop-pic { width: 100%; height: 116px; background: #efede8; }
+.track-pop .prod-pop-pic img { display: block; box-sizing: border-box; width: 100%; height: 116px; object-fit: contain; padding: 6px 10px; }
+.track-pop-parts { display: grid; gap: 3px; padding: 8px 0; border-top: 1px solid var(--hair); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--c-title); }
+.track-pop-parts span::before { content: ''; display: inline-block; width: 4px; height: 4px; margin: 0 8px 2px 2px; border-radius: 50%; background: var(--c-meta); }
+.track-pop-parts small, .track-pop-opt small, .series-colours small { color: var(--c-meta); font-size: 12px; }
+.track-pop-opt, .series-colours { display: grid; gap: 6px; }
+.track-pop-opt small b, .series-colours small b { color: var(--c-title); font-weight: 500; }
+.track-pop-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.opt-chip { min-height: 32px; padding: 0 10px; border: 1px solid var(--hair); background: var(--white); color: var(--c-title); font: 500 12px/1 var(--f-body); cursor: pointer; }
+.opt-chip:hover { border-color: var(--c-title); }
+.opt-chip[aria-pressed="true"] { border-color: #161616; background: #161616; color: #fff; }
+.opt-swatch { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid transparent; border-radius: 50%; background: none; cursor: pointer; }
+.opt-swatch .swatch.dot { width: 20px; height: 20px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .15); }
+.opt-swatch:hover { border-color: var(--line); }
+.opt-swatch[aria-pressed="true"] { border: 2px solid var(--select); }
+.opt-chip:focus-visible, .opt-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.series-colours { margin: 0 0 14px; }

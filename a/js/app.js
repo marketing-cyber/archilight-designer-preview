@@ -34,7 +34,7 @@ const app = {
   copyMsg: '', copyOk: false, copyText: '', formBlocked: false,
   hint: null, live: null, colours: false, card: null, suppressClick: false, closeHinted: false,
   // The panel: Add or List tab; the Add tab's category (null: Tracks while the room has none, else Spot).
-  tab: 'add', cat: null, roomOpen: false, viewMode: 'room', resultsKey: '',
+  tab: 'add', cat: null, pickFinish: {}, roomOpen: false, viewMode: 'room', resultsKey: '',
   // Which curve the Curve keys add (js/m7/curves.js); chosen on the track card while an end is picked.
   curve: DEFAULT_CURVE,
 };
@@ -91,10 +91,10 @@ function targetTrack() {
 
 // ---- Placing a light from the search ---------------------------------------------------------------
 
-function place(entry, code = entry?.code) {
+function place(entry, code = entry?.code, finish = null) {
   if (!entry) return undefined;
   if (code && app.state.lights.length >= MAX_LIGHTS) return toast(`Up to ${MAX_LIGHTS} lights here.`);
-  const r = T.placeLight(app.state, targetTrack(), code, entry.name);
+  const r = T.placeLight(app.state, targetTrack(), code, entry.name, finish);
   if (!r.id) return toast(r.message);
   app.selected = { type: 'light', id: r.id };
   app.itemOpen = false; // keep the Add list in view while adding
@@ -168,7 +168,7 @@ function removeRow(key) {
 function render() { keepFocus(() => { renderSpace(); renderShop(); }); renderStage(); }
 
 // Rendering replaces controls: give focus back to the same control, found by its data-* identity.
-const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight', 'lightModel', 'series', 'lightAim', 'swap', 'itemPic', 'roomGo', 'how'];
+const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight', 'lightModel', 'series', 'lightAim', 'swap', 'itemPic', 'roomGo', 'how', 'seriesColour', 'fcode'];
 function keepFocus(fn) {
   const el = document.activeElement;
   const scope = el && el !== document.body && el.closest('#shop, #stage-editor, #stage-tools');
@@ -389,11 +389,14 @@ function productPop(e, codeLine = '') {
 function seriesRow(e, inRoom, codesInRoom, open) {
   const vs = e.family.variants, n = vs.length;
   const facts = productPop(e);
+  // The colour picked for this series (its photos and the lights it adds); none: as the track.
+  const fins = e.finishes || [], chosen = fins.some((f) => f.code === app.pickFinish[e.id]) ? app.pickFinish[e.id] : null;
+  const colours = fins.length > 1 ? `<div class="series-colours" role="group" aria-label="${esc(`${e.name} colours`)}"><small>Colour <b>${esc(chosen ? fins.find((f) => f.code === chosen).name : 'to match the track')}</b></small><span class="track-pop-chips">${fins.map((f) => `<button type="button" class="opt-swatch" data-series-colour="${esc(e.id)}" data-fcode="${esc(f.code)}" aria-pressed="${f.code === chosen}" aria-label="${esc(f.name)}" title="${esc(f.name)}"><span class="swatch dot" style="background:${C.swatch(f.code)}"></span></button>`).join('')}</span></div>` : '';
   const item = (x) => {
     const here = x.code && codesInRoom.has(x.code), pinned = e.matched && x.code === e.code;
-    return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"` : ''} aria-label="${esc(`${e.name} ${x.model}, ${sizeWord(e.type, x)}${here ? ', in the room' : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `${x.model} · order code ${x.code}` : `${x.model}: order code to be confirmed by Archilight`)}">
+    return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"${chosen ? ` data-drag-finish="${esc(chosen)}"` : ''}` : ''} aria-label="${esc(`${e.name} ${x.model}, ${sizeWord(e.type, x)}${here ? ', in the room' : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `${x.model} · order code ${x.code}` : `${x.model}: order code to be confirmed by Archilight`)}">
       ${here ? `<span class="result-marker">${ICON.check}</span>` : ''}
-      <span class="result-photo">${pic(x.model, null, e.type, true)}</span>
+      <span class="result-photo">${pic(x.model, chosen, e.type, true)}</span>
       <span class="result-text"><span class="result-name">${esc(x.model)}</span><small>${esc(sizeWord(e.type, x))}</small><small class="order-code">${esc(x.code || 'Code to be confirmed')}</small></span>
     </button>`;
   };
@@ -403,7 +406,7 @@ function seriesRow(e, inRoom, codesInRoom, open) {
       <span class="series-text"><span class="series-name">${esc(e.name)}${inRoom ? ` <span class="series-in" title="In the room">${ICON.check}</span>` : ''}</span><small>${n > 1 ? `${n} products · ` : ''}${wattRange(e.watts)}</small></span>
       <span class="series-arrow">${icon('down')}</span>
     </button>${infoButton(`light-${e.id}`, `About ${e.name}`, facts, { cls: 'series-info' })}</div>
-    <div class="series-body card-grid" id="series-${esc(e.id)}"${open ? '' : ' hidden'}>${vs.map(item).join('')}</div>
+    <div class="series-body" id="series-${esc(e.id)}"${open ? '' : ' hidden'}>${colours}<div class="card-grid">${vs.map(item).join('')}</div></div>
   </section>`;
 }
 
@@ -424,13 +427,47 @@ const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceil
 const shapeHit = (c, q) => C.norm(q).split(' ').filter(Boolean).every((w) => C.norm(`${c.name} ${c.label} track tracks`).split(' ').some((t) => t.startsWith(w)));
 
 // A track card: the shape drawing and its name. Drag it into the room, or tap to add it.
+// What a shape is made of (the power feed and end caps go on the parts list too).
+const SHAPE_PARTS = {
+  straight: ['1 track, 2 m'],
+  l: ['2 tracks, 2 m each', '1 flat corner'],
+  rectangle: ['4 tracks, 2 m each', '4 flat corners'],
+  'ceiling-wall': ['2 tracks, 2 m each', '1 inside corner, ceiling to wall'],
+  'soft-corner': ['2 tracks, 1.5 m each', '1 curved piece, 90°, 0.8 m radius'],
+  'u-shape': ['2 tracks, 1.5 m each', '1 curved piece, 180°, 0.8 m radius'],
+};
+const TRACK_PHOTO = (type, curved) => `assets/m7/tracks/${curved ? 'curve-' : ''}${(curved && type !== 'M7E' ? 'M7A' : type).toLowerCase()}.webp`;
+// The (i) on a track shape card: a photo of the real track, its specs, what the shape is made of,
+// and the fitting and colour new tracks get (tap to change them; the popover stays open).
+function shapePop(c) {
+  const curved = Boolean(CURVED_SHAPES[c.shape]);
+  const name = c.shape === 'straight' ? 'Straight track' : `${c.name} track`;
+  const types = MOUNT_CARDS.filter((m) => !curved || ['M7A', 'M7E'].includes(m.type));
+  const type = types.some((m) => m.type === app.add.type) ? app.add.type : 'M7A';
+  const spec = M7TRACKS.find((s) => s.type === type);
+  const fins = trackFinishes(type);
+  const finish = fins.some((f) => f.code === app.add.finish) ? app.add.finish : fins.find((f) => f.code === 'F09')?.code || fins[0]?.code;
+  const finName = fins.find((f) => f.code === finish)?.name || '';
+  return `<span class="prod-pop track-pop" data-shape-pop="${c.shape}">
+    <span class="prod-pop-head"><span class="prod-pop-pic"><img src="${TRACK_PHOTO(type, curved)}" alt="" loading="lazy" decoding="async"></span><span class="prod-pop-name"><b>${esc(name)}</b><small>M7 48 V track · ${esc(MOUNT_WORD[type])}</small></span></span>
+    <span class="prod-pop-tags"><span>48 V</span><span>${spec.profile.w} × ${spec.profile.h} mm</span><span>Cut to length on site</span></span>
+    <span class="track-pop-parts">${SHAPE_PARTS[c.shape].map((p) => `<span>${esc(p)}</span>`).join('')}<small>Power feed and end caps go on your parts list.</small></span>
+    <span class="track-pop-opt"><small>Fitting</small><span class="track-pop-chips">${types.map((m) => `<button type="button" class="opt-chip" data-add-type="${m.type}" aria-pressed="${m.type === type}">${esc(m.name)}</button>`).join('')}</span></span>
+    <span class="track-pop-opt"><small>Colour <b>${esc(finName)}</b></small><span class="track-pop-chips">${fins.map((f) => `<button type="button" class="opt-swatch" data-add-finish="${f.code}" aria-pressed="${f.code === finish}" aria-label="${esc(f.name)}" title="${esc(f.name)}"><span class="swatch dot" style="background:${C.swatch(f.code)}"></span></button>`).join('')}</span></span>
+    ${curved ? '<small class="pop-note">Curves come in the surface and recessed tracks only.</small>' : ''}
+  </span>`;
+}
+// After a fitting or colour is picked in a shape popover: redraw the open popovers' insides only.
+function refreshShapePops() {
+  for (const el of document.querySelectorAll('[data-shape-pop]')) {
+    const c = SHAPE_CARDS.find((x) => x.shape === el.dataset.shapePop);
+    if (c) el.outerHTML = shapePop(c);
+  }
+}
+
 function shapeCard(c) {
   const name = c.shape === 'straight' ? 'Straight track' : `${c.name} track`;
-  const info = popText(`<b>${esc(name)}</b>`, esc(`${c.label}.`),
-    c.shape === 'straight' ? 'Drop it on the ceiling or a wall. Drag a round end to change its length.' : 'It starts on the ceiling.',
-    c.shape === 'soft-corner' || c.shape === 'u-shape' ? 'The curved piece is ready-made (KC M7 Curved Track, surface or recessed). Pick a round end to add more curves.' : '',
-    'New tracks are black, on the ceiling surface. Pick it in the room to change its fitting or colour.',
-    'Tracks come in 1, 2 and 3 m pieces and are cut to length on site.');
+  const info = shapePop(c);
   return `<div class="result-wrap"><button type="button" class="result track-card" data-add-shape="${c.shape}" data-drag-shape="${c.shape}" data-drag-name="${esc(name)}" aria-label="${esc(`Add a ${name.toLowerCase()}`)}">
       <span class="result-photo">${shapeDrawing(c.shape)}</span>
       <span class="result-text"><span class="result-name">${esc(c.shape === 'straight' ? 'Straight' : c.name)}</span><small>${SHAPE_SIZE[c.shape] || ''}</small></span>
@@ -455,7 +492,7 @@ function renderResults() {
   const inRoom = C.inRoomIds(app.state);
   const codesInRoom = new Set(app.state.lights.map((l) => l.code));
   app.openSeries ||= new Set();
-  const key = `${q}|${cat}|${[...inRoom].join(',')}|${[...codesInRoom].join(',')}|${[...app.openSeries].join(',')}`;
+  const key = `${q}|${cat}|${[...inRoom].join(',')}|${[...codesInRoom].join(',')}|${[...app.openSeries].join(',')}|${JSON.stringify(app.pickFinish)}|${app.add.type}|${app.add.finish}`;
   const soar = cat === 'floor' || (q && soarHit(q)) ? [soarCard()] : [];
   const n = shapes.length + lights.length + soar.length;
   $('#search-status').textContent = q ? (n ? `${n} match${n === 1 ? '' : 'es'}.` : 'No match.') : '';
@@ -1202,13 +1239,25 @@ function onClick(e) {
   }
   if (d.cat) { app.cat = d.cat; app.query = ''; $('#search').value = ''; return keepFocus(renderAdd); }
   if (d.tab) { setTab(d.tab); return b.closest('[role="tablist"]') ? undefined : $(`#tab-${app.tab}`).focus(); }
+  if (d.seriesColour) {
+    app.pickFinish = { ...app.pickFinish, [d.seriesColour]: app.pickFinish[d.seriesColour] === d.fcode ? null : d.fcode };
+    return keepFocus(renderAdd);
+  }
   if (d.entry) {
     const e = C.entryById(d.entry);
-    return place(e, d.code === undefined ? e?.code : d.code || null);
+    return place(e, d.code === undefined ? e?.code : d.code || null, app.pickFinish[d.entry] || null);
   }
   if (d.pick) return select({ type: d.pick, id: d.id });
   if (d.step) return stepRow(d.row, Number(d.step));
   if (d.finish && d.track) { app.panel = null; return commit(T.runOf(app.state, d.track).reduce((M, x) => T.setTrackFinish(M, x, d.finish), app.state)); }
+  if (d.addType || d.addFinish) {
+    const patch = d.addType ? { type: d.addType } : { finish: d.addFinish };
+    app.add = { ...app.add, ...patch, msg: null };
+    // A fitting without the chosen colour (specials are M7A / M7H only) falls back to black.
+    if (!trackFinishes(app.add.type).some((f) => f.code === app.add.finish)) app.add.finish = 'F09';
+    refreshShapePops();
+    return document.querySelector(`[data-shape-pop] [data-add-${d.addType ? 'type' : 'finish'}="${CSS.escape(d.addType || d.addFinish)}"]`)?.focus();
+  }
   if (d.addShape) return addTrack(d.addShape);
   if (d.addStand) return addFloorLamp();
   if (d.lightModel && d.light) return changeModel(d.light, d.lightModel);

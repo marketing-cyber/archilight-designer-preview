@@ -80,7 +80,8 @@ export function initPopovers(doc = document) {
       return;
     }
     // A click outside the open popover closes it (a click inside it does not).
-    if (openBtn && !e.target.closest?.('.pop')) closePopover();
+    // A target no longer on the page was inside a popover whose content was just redrawn.
+    if (openBtn && e.target.isConnected !== false && !e.target.closest?.('.pop')) closePopover();
   });
   doc.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && openBtn) { e.stopPropagation(); closePopover({ focus: true }); }
