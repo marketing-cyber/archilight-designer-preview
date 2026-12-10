@@ -531,7 +531,10 @@ function placeTools() {
   const w = el.offsetWidth, h = el.offsetHeight, gap = 14;
   // Kept over the 3D picture itself (on a phone the stage box also holds the hint strip and the card).
   const pic = app.view3d.renderer?.domElement?.getBoundingClientRect?.() ?? box;
-  const lo = Math.max(0, pic.top - box.top) + 8, hi = Math.min(box.height, pic.bottom - box.top) - 8;
+  // Above the view bar too, when it sits along the bottom of the picture.
+  const bar = $('.view-bar')?.getBoundingClientRect();
+  const floor = bar && bar.height && bar.top > pic.top + pic.height / 2 ? Math.min(pic.bottom, bar.top) : pic.bottom;
+  const lo = Math.max(0, pic.top - box.top) + 8, hi = Math.min(box.height, floor - box.top) - 8;
   const x0 = s.x0 - box.left, x1 = s.x1 - box.left, y0 = s.y0 - box.top, y1 = s.y1 - box.top;
   let left = (x0 + x1) / 2 - w / 2, top;
   if (y0 - h - gap >= lo) top = y0 - h - gap;                       // above it
@@ -542,6 +545,12 @@ function placeTools() {
   } else top = (y0 + y1) / 2 > (lo + hi) / 2 ? lo : hi - h;        // no room: the edge further from it
   left = Math.min(Math.max(8, left), box.width - w - 8);
   top = Math.min(Math.max(lo, top), Math.max(lo, hi - h));
+  // Never over the zoom buttons: to their left when they would meet.
+  const zb = $('.zoom-pill')?.getBoundingClientRect();
+  if (zb && zb.height) {
+    const zl = zb.left - box.left, zt = zb.top - box.top, zbm = zb.bottom - box.top;
+    if (left + w > zl && top < zbm && top + h > zt) left = Math.max(8, zl - w - 8);
+  }
   // Never over the hint pill: below it when they would meet (a pill inside the picture; on a phone the
   // hint is a strip under it).
   const hint = $('#hint');

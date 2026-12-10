@@ -28,7 +28,7 @@ import { standFacing } from './m7/soar.js';
 import { soarBody, POLE_MM } from './m7/soar3d.js';
 import { lumensOf as m7Lumens } from './m7/light.js';
 
-const EXPOSURE_K = 3;      // exposure = EXPOSURE_K / target lux
+const EXPOSURE_K = 3.5;    // exposure = EXPOSURE_K / target lux (3.5: a little brighter, like IKEA's planner; day and night alike)
 // Night is never black: a soft base fill, as if the room's own lights were dimmed low, so walls, floor
 // and furniture read clearly and the M7 light pools still stand out. Picture only: the light-level
 // estimate (calc.js) does not see these.
@@ -37,11 +37,11 @@ const EMPTY_FILL = 0.5;    // no lights chosen yet (or no window): the room's ow
 const OFF_FILL = 0.45;     // lights chosen but switched off: everything easy to see
 const NOWIN_FILL = 0.3;    // same, in a room with no window (a corridor): its far end must not sink into the dark
 const BOUNCE = 0.18;       // light bounced off walls and ceiling while the lights are on, × target lux
-const BACKDROP = ['#ece8e2', '#d9d3ca']; // outside the room: light warm grey, day and night
+const BACKDROP = ['#ebebeb', '#d5d5d5']; // outside the room: light neutral grey, day and night
 const WHITE_BALANCE = 0.5; // 0 = raw black-body colour, 1 = white; eyes adapt, so 3000K reads warm, not orange
-const DAY_SKY = 0.75;       // daylight hemisphere, × target lux
-const DAY_SUN = 0.5;
-const DAY_ADAPT = 2.2;      // by day the eye adapts: exposure ÷ this, so lamps read as on but not glaring       // daylight directional, × target lux
+const DAY_SKY = 1.5;        // daylight hemisphere, × target lux
+const DAY_SUN = 0.9;        // daylight directional, × target lux. With DAY_SKY: after DAY_ADAPT, clearly brighter than night
+const DAY_ADAPT = 2.2;      // by day the eye adapts: exposure ÷ this, so lamps read as on but not glaring
 const STONE_CAP = 0.55;    // alabaster: a soft glow that keeps its veining (it is lit through the stone, not a bare LED)
 const GLOW_CAP = 1.4;      // brightest glow, in display units after exposure (keeps a warm tint, not flat white)
 const MAX_DECOR_LIGHTS = 10; // beyond this, extra decorative fittings glow but cast no light (GPU limits)
