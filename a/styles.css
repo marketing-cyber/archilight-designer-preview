@@ -856,3 +856,90 @@ body { background: var(--white); }
 /* Soar: the base photos stay on a phone too (the phone editor hides other pictures), and the chosen height is gold like every pick. */
 @media (max-width: 760px) { .stage-editor .stand-editor .pick-card img.drawing { display: block; } }
 .stand-editor .chips button[aria-pressed="true"] { border-color: var(--select); box-shadow: inset 0 0 0 1px var(--select); background: var(--accent-soft); }
+
+/* The picked light's sizes and colours as photo cards, across the whole card under its photo and facts. */
+.product-card .variant-picks { grid-column: 1 / -1; }
+.product-card > .actions { grid-column: 1 / -1; margin: 4px 0 0; }
+.photo-picks { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); margin-bottom: 10px; }
+.photo-picks .pick-photo { display: block; width: 100%; aspect-ratio: 1 / 1; background: #f2f2f2; }
+.product-card .photo-picks .pick-photo img, .stage-editor .editor .photo-picks .pick-photo img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 8%; }
+.photo-picks .pick-photo .ui-icon, .photo-picks .pick-photo svg { width: 60%; height: 60%; margin: 20%; }
+.photo-picks .pick-card[aria-disabled="true"] { opacity: .45; }
+@media (max-width: 760px) { .photo-picks { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); } }
+
+/* The Add list as the brochure's series: one row each, the arrow opens its products as photo cards. */
+.series-list { display: grid; border-top: 1px solid var(--line); }
+.series { border-bottom: 1px solid var(--line); }
+.series-head-wrap { position: relative; display: flex; align-items: center; }
+.series-head { flex: 1; display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 14px; min-height: 76px; padding: 6px 48px 6px 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--c-title); }
+.series-head:hover { background: #f7f7f7; }
+.series-pic { display: block; width: 64px; height: 64px; background: #f2f2f2; }
+.series-pic img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 6%; }
+.series-pic .ui-icon, .series-pic svg { width: 60%; height: 60%; margin: 20%; }
+.series-text { display: grid; gap: 2px; }
+.series-name { font-weight: 600; font-size: var(--fs-block); display: inline-flex; align-items: center; gap: 6px; }
+.series-in { display: inline-grid; place-items: center; width: 18px; height: 18px; background: var(--accent); color: #fff; }
+.series-in .ui-icon { width: 12px; height: 12px; }
+.series-text small { color: var(--c-meta); font-size: var(--fs-meta); }
+.series-arrow { display: grid; place-items: center; width: 32px; height: 32px; transition: transform 150ms; }
+.series-head[aria-expanded="true"] .series-arrow { transform: rotate(180deg); }
+.series-head[aria-expanded="true"] .series-name { color: var(--ink); }
+.series.is-open .series-head { box-shadow: inset 2px 0 0 var(--select); padding-left: 8px; }
+.series-info { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+.series-body { padding: 4px 0 18px; }
+.series-item.is-match .result-photo { box-shadow: inset 0 0 0 2px var(--select); }
+/* Compact photo cards: six colours fit one row of the light card on a desktop. */
+.photo-picks { grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 6px; }
+.photo-picks .pick-card { padding: 4px 3px 6px; font-size: 11.5px; line-height: 1.2; }
+.photo-picks .pick-card small { font-size: 10.5px; }
+.photo-picks .pick-card .result-marker { width: 16px; height: 16px; top: 3px; right: 3px; }
+.photo-picks .pick-card .result-marker .ui-icon { width: 12px; height: 12px; }
+.product-card:has(.variant-picks) .mood { height: 90px; }
+
+/* A picked light: no info window; its name on the dark bar, and Size / Colour / Aim open panels in it. */
+.stage-tools .tools-title { margin: 0; padding: 8px 14px 0; font-size: 12px; color: #9a9a9a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
+.stage-tools .tool-panel { padding: 10px 12px 12px; border-top: 1px solid rgb(255 255 255 / .12); width: min(440px, calc(100vw - 32px)); }
+.stage-tools .tool-panel .pick-label { display: none; }
+.stage-tools .tool-panel .photo-picks { margin: 0; }
+.stage-tools .tool-panel .pick-card { background: #2a2a2a; border-color: #3a3a3a; color: #e6e6e6; }
+.stage-tools .tool-panel .pick-card small { color: #9a9a9a; }
+.stage-tools .tool-panel .pick-card:hover { border-color: #8c8c8c; }
+.stage-tools .tool-panel .pick-card.is-chosen { border-color: var(--select); box-shadow: inset 0 0 0 1px var(--select); background: #333; }
+.stage-tools .tool-panel .pick-photo { background: #f2f2f2; }
+.stage-tools .aim-panel .chips button { background: #2a2a2a; color: #e6e6e6; border-color: #3a3a3a; }
+.stage-tools .aim-panel .chips button[aria-pressed="true"] { border-color: var(--select); box-shadow: inset 0 0 0 1px var(--select); }
+.stage-tools .aim-panel .tilt { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: #e6e6e6; }
+.stage-tools .aim-panel .tilt input { flex: 1; accent-color: var(--select); }
+.series-item .order-code { font-variant-numeric: tabular-nums; color: var(--c-meta); letter-spacing: .01em; }
+.photo-picks .pick-photo { overflow: hidden; }
+.photo-picks .pick-photo img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 8%; }
+.stage-tools .tool-panel .photo-picks { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); }
+
+/* Item options (a picked light), in place of the Add and List tabs, as IKEA's planner. */
+.shop.is-item .tabs, .shop.is-item #notices, .shop.is-item #pane-add, .shop.is-item #pane-list { display: none !important; }
+.item-pane { display: block; }
+.item-top { position: sticky; top: 0; z-index: 2; display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; min-height: 60px; padding: 0 16px; background: var(--white); border-bottom: 1px solid var(--line); }
+.item-close { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--ink); border-radius: 50%; background: var(--white); cursor: pointer; }
+.item-close:hover { background: var(--ink); color: #fff; }
+.item-heading { margin: 0; text-align: center; font: 600 var(--fs-block)/1.2 var(--f-body); color: var(--c-title); }
+.item-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 20px; padding: 20px var(--gutter) 28px; }
+.item-gallery { display: grid; gap: 8px; }
+.item-pic { aspect-ratio: 1 / 1; background: #f2f2f2; overflow: hidden; }
+.item-pic img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 6%; }
+.item-pic img[src*="mood"] { object-fit: cover; padding: 0; }
+.item-thumbs { display: flex; gap: 6px; }
+.item-thumb { width: 52px; height: 52px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: #f2f2f2; cursor: pointer; overflow: hidden; }
+.item-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.item-thumb[aria-pressed="true"] { border-bottom-color: var(--select); }
+.item-name { margin: 0 0 4px; font: 600 20px/1.2 var(--f-body); color: var(--c-title); }
+.item-line { margin: 0 0 2px; color: var(--c-body); font-size: var(--fs-body); }
+.item-code { margin: 12px 0 4px; font-size: var(--fs-meta); color: var(--c-meta); line-height: 1.6; }
+.item-code b { color: var(--c-title); font-weight: 600; font-variant-numeric: tabular-nums; }
+.item-where { margin: 0; font-size: var(--fs-meta); color: var(--c-meta); }
+.item-picks, .item-similar { grid-column: 1 / -1; }
+.item-picks .photo-picks { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+.item-picks .tilt { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; }
+.item-picks .tilt input { flex: 1; accent-color: var(--select); }
+.item-similar { border-top: 1px solid var(--line); padding-top: 16px; }
+.item-sub { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font: 600 var(--fs-block)/1.2 var(--f-body); color: var(--c-title); }
+@media (max-width: 760px) { .item-body { grid-template-columns: 120px 1fr; gap: 12px 14px; padding: 14px 16px 22px; } .item-thumbs { display: none; } }

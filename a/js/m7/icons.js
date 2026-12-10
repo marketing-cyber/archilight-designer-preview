@@ -32,6 +32,7 @@ export const ICONS = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.4-4.4"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
   close: '<path d="M6 6l12 12M18 6 6 18"/>',
+  swap: '<path d="M5 8h13"/><path d="m14 4 4 4-4 4"/><path d="M19 16H6"/><path d="m10 12-4 4 4 4"/>',
   prev: '<path d="m14.5 6-6 6 6 6"/>',
   next: '<path d="m9.5 6 6 6-6 6"/>',
   down: '<path d="m6 9.5 6 6 6-6"/>',

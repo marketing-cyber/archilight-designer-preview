@@ -14,7 +14,7 @@ import { check } from './m7/rules.js';
 import { variantByCode, TRACKS as M7TRACKS } from './m7/catalog.js';
 import { photoFor, cardPhotoFor, moodFor } from './m7/photos.js';
 import { MOUNT_CARDS, SHAPE_CARDS, mountDrawing, shapeDrawing } from './m7/drawings.js';
-import { SOAR_BASES, SOAR_HEIGHTS, soarByModel, soarOf, isStand, addStand, setStandModel } from './m7/soar.js';
+import { SOAR_BASES, SOAR_HEIGHTS, soarByModel, soarOf, isStand, addStand, setStandModel, fitsStand } from './m7/soar.js';
 import { icon, iconButton, roomPicture, ROOM_WORDS } from './m7/icons.js';
 import { infoButton, initPopovers } from './m7/popover.js';
 
@@ -96,6 +96,7 @@ function place(entry, code = entry?.code) {
   const r = T.placeLight(app.state, targetTrack(), code, entry.name);
   if (!r.id) return toast(r.message);
   app.selected = { type: 'light', id: r.id };
+  app.itemOpen = false; // keep the Add list in view while adding
   app.focus = r.layout.lights.find((l) => l.id === r.id)?.track ?? null;
   app.focusZoom = true;
   commit(r.layout);
@@ -164,7 +165,7 @@ function removeRow(key) {
 function render() { keepFocus(() => { renderSpace(); renderShop(); }); renderStage(); }
 
 // Rendering replaces controls: give focus back to the same control, found by its data-* identity.
-const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight'];
+const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight', 'lightModel', 'series', 'lightAim', 'swap', 'itemPic'];
 function keepFocus(fn) {
   const el = document.activeElement;
   const scope = el && el !== document.body && el.closest('#shop, #stage-editor, #stage-tools, #room-sheet');
@@ -346,6 +347,33 @@ const pic = (model, finish, type, full = false) => {
 
 const wattRange = (w) => (w.length > 1 ? `${Math.min(...w)}–${Math.max(...w)} W` : `${w[0]} W`);
 
+// A series (one catalogue family: Pan, Lotus, ...) as one row, as the brochure lists them: photo, name,
+// how many products and their watts. The arrow opens it: one photo card per product, each tapped or
+// dragged into the room like any light card. Open while searching, so the match shows.
+const sizeWord = (type, x) => (type === 'linear' ? `${x.lengthMm / 10} cm · ${x.watts} W`
+  : type === 'pendant' && x.bodySize ? `${x.bodySize.h / 10} cm · ${x.watts} W` : `${x.watts} W${x.beamDeg ? ` · ${x.beamDeg}°` : ''}`);
+function seriesRow(e, inRoom, codesInRoom, open) {
+  const vs = e.family.variants, n = vs.length;
+  const facts = popText(`<b>${esc(e.name)}</b> · ${esc(C.TYPES[e.type])}`, `${wattRange(e.watts)}`,
+    e.finishes?.length ? `Colours: ${esc(e.finishes.map((x) => x.name).join(', '))}` : '', 'Open it, then drag a product into the room or tap to add it.');
+  const item = (x) => {
+    const here = x.code && codesInRoom.has(x.code), pinned = e.matched && x.code === e.code;
+    return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"` : ''} aria-label="${esc(`${e.name} ${x.model}, ${sizeWord(e.type, x)}${here ? ', in the room' : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `${x.model} · order code ${x.code}` : `${x.model}: order code to be confirmed by Archilight`)}">
+      ${here ? `<span class="result-marker">${ICON.check}</span>` : ''}
+      <span class="result-photo">${pic(x.model, null, e.type, true)}</span>
+      <span class="result-text"><span class="result-name">${esc(x.model)}</span><small>${esc(sizeWord(e.type, x))}</small><small class="order-code">${esc(x.code || 'Code to be confirmed')}</small></span>
+    </button>`;
+  };
+  return `<section class="series${open ? ' is-open' : ''}">
+    <div class="series-head-wrap"><button type="button" class="series-head" data-series="${esc(e.id)}" aria-expanded="${open}" aria-controls="series-${esc(e.id)}"${e.code ? ` data-drag-code="${esc(e.code)}" data-drag-name="${esc(e.name)}"` : ''}>
+      <span class="series-pic">${pic(e.model, null, e.type, true)}</span>
+      <span class="series-text"><span class="series-name">${esc(e.name)}${inRoom ? ` <span class="series-in" title="In the room">${ICON.check}</span>` : ''}</span><small>${n > 1 ? `${n} products · ` : ''}${wattRange(e.watts)}</small></span>
+      <span class="series-arrow">${icon('down')}</span>
+    </button>${infoButton(`light-${e.id}`, `About ${e.name}`, facts, { cls: 'series-info' })}</div>
+    <div class="series-body card-grid" id="series-${esc(e.id)}"${open ? '' : ' hidden'}>${vs.map(item).join('')}</div>
+  </section>`;
+}
+
 // A light card: photo, name and watts. Type, codes, beam and colour temperature are behind (i).
 function resultCard(e, inRoom) {
   const v = e.variant || e.family.variants[0];
@@ -399,7 +427,9 @@ function renderResults() {
   const shapes = cat === 'floor' ? [] : cat === 'tracks' ? SHAPE_CARDS : q ? SHAPE_CARDS.filter((c) => shapeHit(c, q)) : [];
   const lights = cat === 'tracks' || cat === 'floor' ? [] : C.search(app.query, cat || 'all');
   const inRoom = C.inRoomIds(app.state);
-  const key = `${q}|${cat}|${[...inRoom].join(',')}`;
+  const codesInRoom = new Set(app.state.lights.map((l) => l.code));
+  app.openSeries ||= new Set();
+  const key = `${q}|${cat}|${[...inRoom].join(',')}|${[...codesInRoom].join(',')}|${[...app.openSeries].join(',')}`;
   const soar = cat === 'floor' || (q && soarHit(q)) ? [soarCard()] : [];
   const n = shapes.length + lights.length + soar.length;
   $('#search-status').textContent = q ? (n ? `${n} match${n === 1 ? '' : 'es'}.` : 'No match.') : '';
@@ -410,7 +440,7 @@ function renderResults() {
     box.innerHTML = `<p class="muted empty-results">No match for “${esc(app.query)}”. <button type="button" class="link" data-action="clear-search">Show all</button></p>`;
     return;
   }
-  box.innerHTML = `<div class="card-grid">${shapes.map(shapeCard).join('')}${soar.join('')}${lights.map((e) => resultCard(e, inRoom.has(e.id))).join('')}</div>`;
+  box.innerHTML = `<div class="card-grid">${shapes.map(shapeCard).join('')}${soar.join('')}</div>${lights.length ? `<div class="series-list">${lights.map((e) => seriesRow(e, inRoom.has(e.id), codesInRoom, Boolean(q) || app.openSeries.has(e.id))).join('')}</div>` : ''}`;
 }
 
 // The selected light, over the room: its name, codes, and its track.
@@ -420,7 +450,8 @@ function editorHtml() {
     const t = L.tracks.find((x) => x.id === ref.id);
     return t ? trackEditor(t) : '';
   }
-  if (ref?.type === 'light') {
+  if (ref?.type === 'light') return ''; // everything for a light is on the bar (toolsHtml)
+  if (ref?.type === 'light-window') {
     const l = L.lights.find((x) => x.id === ref.id);
     const found = l && variantByCode(l.code);
     if (!found) return '';
@@ -436,15 +467,42 @@ function editorHtml() {
       <p class="editor-name">${esc(found.family.name)}${code(v.model)}</p>
       <p class="facts">${facts.map(esc).join(' · ')}</p>
       <div class="editor-fields">
-        ${models.length > 1 ? `<label>Model<select name="light-model" data-light="${l.id}">${models.map((x) => `<option value="${esc(x.code || '')}"${x.code === l.code ? ' selected' : ''}${x.code ? '' : ' disabled'}>${esc(modelLabel(x))}${x.code ? '' : ' (code to be confirmed)'}</option>`).join('')}</select></label>` : ''}
         ${aimable ? `<label>Aim<select name="light-aim" data-light="${l.id}">${options(T.AIMS, l.aim)}</select></label>` : ''}
         ${aimable && l.aim === 'wall' ? `<label>Tilt <output>${l.tiltDeg}°</output><input type="range" name="light-tilt" data-light="${l.id}" min="5" max="90" step="5" value="${l.tiltDeg}"></label>` : ''}
       </div>
       <p class="muted small" title="${esc(`On the ${T.trackName(t).toLowerCase()}`)}">${esc(trackNo(L, t.id))} · order code ${esc(v.code || 'to be confirmed')}</p>
-      <div class="actions"><button type="button" data-action="deselect">Done</button></div>
-    </div></div>`;
+    </div>${variantPicks(l, found, modelLabel)}<div class="actions"><button type="button" data-action="deselect">Done</button></div></div>`;
   }
   return '';
+}
+
+// The picked light's other models and colours, as photo cards: a different size or colour is seen,
+// not read from a list. A model with no order code yet shows dimmed and cannot be picked.
+function variantPicks(l, found, modelLabel, only = null) {
+  const fam = found.family, v = found.variant;
+  const finishOf = (x) => (x.finishes.some((f) => f.code === l.finish) ? l.finish : x.finishes[0].code);
+  const size = (x) => (fam.type === 'linear' ? `${x.lengthMm / 10} cm` : fam.type === 'pendant' && x.bodySize ? `${x.bodySize.h / 10} cm` : `${x.watts} W`);
+  const card = (attrs, on, img, name, small, title, off = false) => `<button type="button" class="pick-card${on ? ' is-chosen' : ''}" ${attrs} aria-pressed="${on}" title="${esc(title)}"${off ? ' aria-disabled="true"' : ''}>${on ? `<span class="result-marker">${icon('check')}</span>` : ''}<span class="pick-photo">${img}</span><span class="pick-name">${esc(name)}</span>${small ? `<small>${esc(small)}</small>` : ''}</button>`;
+  const models = fam.variants.length > 1 ? `<div class="pick-label"><span id="model-pick">Size</span></div>
+    <div class="pick-cards photo-picks" role="group" aria-labelledby="model-pick">${fam.variants.map((x) => card(
+      x.code ? `data-light="${l.id}" data-light-model="${esc(x.code)}"` : 'data-no-code', x.code === l.code, pic(x.model, finishOf(x), fam.type),
+      size(x), x.model, x.code ? modelLabel(x) : `${modelLabel(x)} (order code to be confirmed by Archilight)`, !x.code)).join('')}</div>` : '';
+  const colours = v.finishes.length > 1 ? `<div class="pick-label"><span id="colour-pick">Colour</span></div>
+    <div class="pick-cards photo-picks" role="group" aria-labelledby="colour-pick">${v.finishes.map((f) => card(
+      `data-light="${l.id}" data-light-finish="${f.code}"`, f.code === l.finish, pic(v.model, f.code, fam.type), f.name, '', f.name)).join('')}</div>` : '';
+  const pick = only === 'size' ? models : only === 'colour' ? colours : models + colours;
+  return pick ? `<div class="variant-picks">${pick}</div>` : '';
+}
+
+// The bar's Size or Colour panel: the light's models or colours as small photo cards.
+function photoCards(l, found, kind) {
+  const html = variantPicks(l, found, (x) => [x.model, `${x.watts} W`, x.beamDeg ? `${x.beamDeg}°` : null].filter(Boolean).join(' · '), kind);
+  return html ? `<div class="tool-panel">${html}</div>` : '';
+}
+// The bar's Aim panel: straight down or towards the wall, and how far it tilts.
+function aimPanel(l) {
+  return `<div class="tool-panel aim-panel" role="group" aria-label="Aim"><div class="chips">${T.AIMS.map(([k, n]) => `<button type="button" class="chip" data-light="${l.id}" data-light-aim="${k}" aria-pressed="${l.aim === k}">${esc(n)}</button>`).join('')}</div>
+    ${l.aim === 'wall' ? `<label class="tilt">Tilt <output>${l.tiltDeg}°</output><input type="range" name="light-tilt" data-light="${l.id}" min="5" max="90" step="5" value="${l.tiltDeg}"></label>` : ''}</div>`;
 }
 
 function renderEditor() {
@@ -473,6 +531,8 @@ const TOOL_ICON = {
   down: '<path d="M3 5h13v14"/><path d="M11 14l5 5 5-5"/>',
   up: '<path d="M8 21V7h12"/><path d="M16 3l4 4-4 4"/>',
   back: '<path d="M4 5v14"/><path d="M20 12H8"/><path d="M12 8l-4 4 4 4"/>',
+  size: '<rect x="3" y="10" width="6" height="9"/><rect x="12" y="5" width="9" height="14"/>',
+  aim: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   'curve-left': '<path d="M17 21v-5a9 9 0 0 0-9-9H5"/><path d="M8 3 4 7l4 4"/>',
   'curve-right': '<path d="M7 21v-5a9 9 0 0 1 9-9h3"/><path d="M16 3l4 4-4 4"/>',
 };
@@ -492,15 +552,22 @@ function toolsHtml() {
     const keys = ref.end ? growOptions(L, t.id, ref.end, { curve: app.curve }).map(growKey).join('') : '';
     // A run turns and grows with the keys at its ends: no Turn or Copy for it.
     const lone = T.isRun(L, t.id) ? '' : isStand(t) ? tool('copy', 'Copy') : `${tool('turn', 'Turn')}${tool('copy', 'Copy')}`;
-    return { label: T.runName(L, t.id), keys, html: `${lone}${tool('colour', 'Colour', ` aria-expanded="${app.colours}"`)}${tool('remove', 'Remove')}`, sw };
+    return { label: T.runName(L, t.id), keys, html: `${lone}${tool('colour', 'Colour', ` aria-expanded="${app.panel === 'colour'}"`)}${tool('remove', 'Remove')}`, sw };
   }
   if (ref?.type === 'light') {
     const l = L.lights.find((x) => x.id === ref.id);
     const found = l && variantByCode(l.code);
     if (!found) return '';
-    const fs = found.variant.finishes;
-    const sw = fs.map((f) => `<button type="button" class="swatch" data-light-finish="${f.code}" data-light="${l.id}" aria-pressed="${l.finish === f.code}" title="${esc(f.name)}" aria-label="${esc(f.name)}" style="background:${C.swatch(f.code)}"></button>`).join('');
-    return { label: found.family.name, html: `${tool('copy', 'Copy')}${fs.length > 1 ? tool('colour', 'Colour', ` aria-expanded="${app.colours}"`) : ''}${tool('remove', 'Remove')}`, sw };
+    // No info window for a light: its name on the bar, and its size, colour and aim open from the bar.
+    const v = found.variant, fam = found.family, fs = v.finishes;
+    const t = L.tracks.find((x) => x.id === l.track);
+    const aimable = T.isAdjustable(l) && t?.surface === 'ceiling';
+    const open = (k) => ` aria-expanded="${app.panel === k}"`;
+    const keys = `${fam.variants.length > 1 ? tool('size', 'Size', open('size')) : ''}${fs.length > 1 ? tool('colour', 'Colour', open('colour')) : ''}${aimable ? tool('aim', 'Aim', open('aim')) : ''}${tool('copy', 'Copy')}${tool('remove', 'Remove')}`;
+    const title = `${fam.name} · ${v.model} · ${v.watts} W${v.beamDeg ? ` · ${v.beamDeg}°` : ''}`;
+    const panel = app.panel === 'size' ? photoCards(l, found, 'size') : app.panel === 'colour' ? photoCards(l, found, 'colour')
+      : app.panel === 'aim' && aimable ? aimPanel(l) : '';
+    return { label: fam.name, title, html: keys, panel };
   }
   return '';
 }
@@ -512,7 +579,8 @@ function renderTools() {
   el.classList.toggle('is-static', app.view3dFailed);
   if (!t) { el.innerHTML = ''; return; }
   el.setAttribute('aria-label', t.label);
-  el.innerHTML = `${t.keys ? `<div class="tools-row grow-keys" role="group" aria-label="Grow this end">${t.keys}</div>` : ''}<div class="tools-row">${t.html}</div>${app.colours ? `<div class="tool-swatches" role="group" aria-label="Colour">${t.sw}</div>` : ''}`;
+  const panel = t.panel ?? (app.panel === 'colour' && t.sw ? `<div class="tool-swatches" role="group" aria-label="Colour">${t.sw}</div>` : '');
+  el.innerHTML = `${t.title ? `<p class="tools-title">${esc(t.title)}</p>` : ''}${t.keys ? `<div class="tools-row grow-keys" role="group" aria-label="Grow this end">${t.keys}</div>` : ''}<div class="tools-row">${t.html}</div>${panel}`;
   placeTools();
 }
 
@@ -583,7 +651,7 @@ function renderHint() {
 function onTool(name) {
   const ref = app.selected;
   if (!ref) return undefined;
-  if (name === 'colour') { app.colours = !app.colours; return keepFocus(renderTools); }
+  if (['colour', 'size', 'aim'].includes(name)) { app.panel = app.panel === name ? null : name; return keepFocus(renderTools); }
   if (name === 'remove') return removeSelected();
   if (name === 'copy') {
     if (ref.type === 'light' && app.state.lights.length >= MAX_LIGHTS) return toast(`Up to ${MAX_LIGHTS} lights here.`);
@@ -672,11 +740,49 @@ function lightRow(row) {
 
 // The whole panel and the bars around the room.
 function renderShop() {
+  renderItem();
   renderAdd();
   renderList();
   renderEditor();
   renderBars();
   announceLight();
+}
+
+// A picked light: the left panel becomes its Item options (as IKEA's planner): photos, name and facts,
+// order code, size, colour and aim as pictures, and other series of the same kind to swap to. The X (or
+// a tap on empty room) goes back to the Add and List tabs.
+function renderItem() {
+  const L = app.state, ref = app.selected, box = $('#shop-item');
+  const l = app.itemOpen && ref?.type === 'light' && L.lights.find((x) => x.id === ref.id);
+  const found = l && variantByCode(l.code);
+  $('#shop').classList.toggle('is-item', Boolean(found));
+  box.hidden = !found;
+  if (!found) { box.innerHTML = ''; app.itemPic = 0; return; }
+  const fam = found.family, v = found.variant, t = L.tracks.find((x) => x.id === l.track);
+  const finish = v.finishes.find((f) => f.code === l.finish)?.name;
+  const mood = moodFor(fam.id);
+  const pics = [pic(v.model, l.finish, fam.type, true), pic(v.model, l.finish, fam.type), mood ? `<img src="${esc(mood)}" alt="" decoding="async">` : ''].filter(Boolean);
+  const at = Math.min(app.itemPic || 0, pics.length - 1);
+  const ccts = v.cct?.length ? `${Math.min(...v.cct)}–${Math.max(...v.cct)} K` : '';
+  const facts = [C.TYPES[fam.type], `${v.watts} W`, v.beamDeg ? `beam ${v.beamDeg}°` : null, ccts || null, fam.type === 'linear' ? `${v.lengthMm / 10} cm long` : null].filter(Boolean).join(' · ');
+  const aimable = T.isAdjustable(l) && t?.surface === 'ceiling';
+  const similar = C.search('', fam.type === 'wallwasher' ? 'wallwasher' : fam.type).filter((e) => e.id !== fam.id && e.code
+    && (isStand(t) ? fitsStand(e.family) : e.family.compat.includes(t.type)) && (e.type !== 'pendant' || t.surface === 'ceiling'));
+  const modelLabel = (x) => [x.model, `${x.watts} W`, x.beamDeg ? `${x.beamDeg}°` : null].filter(Boolean).join(' · ');
+  box.innerHTML = `<div class="item-top"><button type="button" class="item-close" data-action="deselect" aria-label="Close item options">${icon('close')}</button><h2 class="item-heading">Item options</h2></div>
+    <div class="item-body">
+      <div class="item-gallery"><div class="item-pic">${pics[at]}</div>
+        ${pics.length > 1 ? `<div class="item-thumbs" role="group" aria-label="Pictures">${pics.map((p, i) => `<button type="button" class="item-thumb" data-item-pic="${i}" aria-pressed="${i === at}" aria-label="Picture ${i + 1}">${p}</button>`).join('')}</div>` : ''}</div>
+      <div class="item-facts"><h3 class="item-name">${esc(fam.name)}</h3><p class="item-line">${esc(facts)}</p>
+        <p class="item-line">${esc(finish || '')}</p>
+        <p class="item-code">Model ${esc(v.model)}<br>Order code <b>${esc(v.code || 'to be confirmed by Archilight')}</b></p>
+        <p class="item-where">On ${esc(trackNo(L, t.id))}</p></div>
+      <div class="item-picks">${variantPicks(l, found, modelLabel)}
+        ${aimable ? `<div class="pick-label"><span>Aim</span></div><div class="chips">${T.AIMS.map(([k, n]) => `<button type="button" class="chip" data-light="${l.id}" data-light-aim="${k}" aria-pressed="${l.aim === k}">${esc(n)}</button>`).join('')}</div>
+          ${l.aim === 'wall' ? `<label class="tilt">Tilt <output>${l.tiltDeg}°</output><input type="range" name="light-tilt" data-light="${l.id}" min="5" max="90" step="5" value="${l.tiltDeg}"></label>` : ''}` : ''}</div>
+      ${similar.length ? `<div class="item-similar"><h3 class="item-sub">${icon('swap')}<span>Swap with similar</span></h3>
+        <div class="card-grid">${similar.map((e) => `<button type="button" class="result" data-swap="${esc(e.id)}" data-light="${l.id}" aria-label="${esc(`Swap for ${e.name}`)}"><span class="result-photo">${pic(e.model, null, e.type, true)}</span><span class="result-text"><span class="result-name">${esc(e.name)}</span><small>${wattRange(e.watts)}</small></span></button>`).join('')}</div></div>` : ''}
+    </div>`;
 }
 
 // Add tab: a search, the category chips, one hint line and a grid of picture cards.
@@ -974,8 +1080,9 @@ const MOVE_HINT = () => (matchMedia('(pointer: coarse)').matches
 const CLOSE_HINT = () => `${matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} a track to see its lights up close.`;
 
 function select(ref) {
-  if (ref?.type !== app.selected?.type || ref?.id !== app.selected?.id) app.colours = false;
+  if (ref?.type !== app.selected?.type || ref?.id !== app.selected?.id) app.panel = null;
   app.selected = ref;
+  app.itemOpen = ref?.type === 'light'; // picked in the room or the list: Item options (not on adding)
   app.hint = null;
   // Said once, the first time a track or light is picked.
   // (Not on an end pick: the grow hint says what the keys do; this one waits for another pick.)
@@ -1018,7 +1125,7 @@ function onClick(e) {
   if (d.tool) return onTool(d.tool);
   if (d.grow) return onGrow(d.grow);
   if (d.curve) { app.curve = d.curve; return render(); }
-  if (d.lightFinish && d.light) { app.colours = false; return commit(T.setLightFinish(app.state, d.light, d.lightFinish)); }
+  if (d.lightFinish && d.light) { app.panel = null; return commit(T.setLightFinish(app.state, d.light, d.lightFinish)); }
   if (d.room) return pickRoom(d.room);
   if (d.roomStep) {
     const k = d.roomStep, cur = app.state.room[k] / 1000;
@@ -1032,9 +1139,18 @@ function onClick(e) {
   }
   if (d.pick) return select({ type: d.pick, id: d.id });
   if (d.step) return stepRow(d.row, Number(d.step));
-  if (d.finish && d.track) { app.colours = false; return commit(T.runOf(app.state, d.track).reduce((M, x) => T.setTrackFinish(M, x, d.finish), app.state)); }
+  if (d.finish && d.track) { app.panel = null; return commit(T.runOf(app.state, d.track).reduce((M, x) => T.setTrackFinish(M, x, d.finish), app.state)); }
   if (d.addShape) return addTrack(d.addShape);
   if (d.addStand) return addFloorLamp();
+  if (d.lightModel && d.light) return changeModel(d.light, d.lightModel);
+  if (d.lightAim && d.light) return commit(T.setAim(app.state, d.light, d.lightAim));
+  if (d.itemPic !== undefined) { app.itemPic = Number(d.itemPic); return keepFocus(renderItem); }
+  if (d.swap && d.light) { app.itemPic = 0; commit(T.swapLight(app.state, d.light, d.swap)); return toast(`Swapped for ${C.entryById(d.swap)?.name ?? 'another light'}.`, { see: false }); }
+  if (d.series) {
+    app.openSeries ||= new Set();
+    if (app.openSeries.has(d.series)) app.openSeries.delete(d.series); else app.openSeries.add(d.series);
+    return keepFocus(renderResults);
+  }
   if ((d.standBase || d.standHeight) && d.track) return commit(setStandModel(app.state, d.track, d.standBase || d.standHeight));
   if (d.mount && d.track) {
     const why = T.runMountWhyNot(app.state, d.track, d.mount);
@@ -1215,7 +1331,7 @@ function endCard(drop) {
   }
   if (r?.ok) {
     if (app.state.lights.length >= MAX_LIGHTS) { toast(`Up to ${MAX_LIGHTS} lights here.`); render(); return; }
-    app.selected = { type: 'light', id: r.lightId };
+    app.selected = { type: 'light', id: r.lightId }; app.itemOpen = false;
     commit(r.layout, [], { hint: r.notice ? { text: r.notice } : null });
     toast(r.message);
     return;

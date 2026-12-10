@@ -9,7 +9,7 @@ import {
   roundLength, setLightDrop, addLight, moveLight, removeLight, defaultDrop, pointOf, lightHeightMm,
   moveTrackTo, turnTrack, dropLight, addLightAt, moveShape, runs, runOf, runLength, NOTICES, maxTrackLength, MIN_TRACK_MM, MAX_TRACK_MM, LENGTH_STEP_MM, DROP_TRACK_MM, metres,
 } from './m7/layout.js';
-import { variantByCode, TRACKS } from './m7/catalog.js';
+import { FAMILIES, variantByCode, TRACKS } from './m7/catalog.js';
 import { isStand, soarByModel, SOAR_BASES, addStand, moveStand, standFacing } from './m7/soar.js';
 import { CURVE_TYPES } from './m7/curves.js';
 import { addShape } from './m7/shapes.js';
@@ -419,6 +419,20 @@ export function setAim(L, id, aim, tiltDeg) {
 // Another model of the same family (only models with an order code): finish kept when it has it,
 // a pendant's drop kept within the new cable. The light keeps its centre: if the new model is longer
 // and now overlaps a neighbour or runs past an end, the warning says so (never moved silently).
+// Swap with similar: another series on the same spot (first model with an order code), the colour kept
+// when the new one has it (else its own first), aim kept for a head that tilts. Same track, same place.
+export function swapLight(L, id, familyId) {
+  const l = lightOf(L, id);
+  const fam = FAMILIES.find((f) => f.id === familyId);
+  const v = fam?.variants.find((x) => x.code);
+  if (!l || !v || fam.id === l.family) return L;
+  const light = { id: l.id, track: l.track, offsetMm: l.offsetMm, family: fam.id, code: v.code,
+    finish: v.finishes.some((f) => f.code === l.finish) ? l.finish : finishLike(L.tracks.find((x) => x.id === l.track), v) ?? v.finishes[0].code,
+    aim: fam.adjustable ? l.aim : 'down', tiltDeg: fam.adjustable ? l.tiltDeg : 0 };
+  if (fam.type === 'pendant' && Number.isFinite(v.dropMm)) light.dropMm = defaultDrop(L, L.tracks.find((x) => x.id === l.track), v);
+  return { ...L, lights: L.lights.map((x) => (x.id === id ? light : x)) };
+}
+
 export function setLightModel(L, id, code) {
   const l = lightOf(L, id);
   const now = l && variantByCode(l.code), next = variantByCode(code);
