@@ -1014,29 +1014,6 @@ body { background: var(--white); }
 .prod-pop-colours { display: flex; flex-wrap: wrap; gap: 6px; }
 .prod-pop-colours .swatch.dot { width: 16px; height: 16px; }
 
-/* Side views: four small pictures above the view bar. */
-.side-menu { grid-area: 1 / 1; align-self: end; justify-self: center; z-index: 4; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: min(640px, calc(100% - 32px)); margin: 0 16px 84px; padding: 8px; background: var(--paper); border: 1px solid var(--hair); box-shadow: 0 6px 20px rgb(0 0 0 / .16); }
-.side-menu[hidden] { display: none; }
-.side-thumb { position: relative; display: block; padding: 0; aspect-ratio: 8 / 5; border: 2px solid transparent; background: var(--sage); cursor: pointer; overflow: hidden; }
-.side-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.side-thumb span { position: absolute; left: 6px; top: 6px; padding: 2px 8px; background: rgb(255 255 255 / .92); color: var(--c-title); font: 500 var(--fs-meta)/1.4 var(--f-body); }
-.side-thumb[aria-pressed="true"] { border-color: var(--c-title); }
-.side-thumb:hover { border-color: var(--select); }
-.side-thumb:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.bar-chev { width: 14px !important; height: 14px !important; transition: transform 150ms; }
-.bar-btn[aria-expanded="true"] .bar-chev { transform: rotate(180deg); }
-@media (max-width: 760px) {
-  .side-menu { width: calc(100% - 16px); margin: 0 8px 60px; padding: 6px; gap: 6px; }
-}
-
-.chip-text { display: grid; gap: 2px; }
-.chip-text small { color: var(--c-meta); font: 400 11px/1.2 var(--f-body); }
-.light-chip.light-band-dim { border-left: 3px solid #797f89; }
-.light-chip.light-band-ok { border-left: 3px solid var(--select); }
-.light-chip.light-band-bright { border-left: 3px solid #bc603c; }
-.light-chip.light-band-dim .chip-word, .light-chip.light-band-bright .chip-word { color: var(--c-title); }
-.pop-note { display: block; color: var(--c-meta); font-size: 12px; line-height: 1.4; }
-
 /* Add tab: categories as equal tiles (icon over the word), four to a row, columns lined up;
    track and product cards three to a row. */
 .cat-chips { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
@@ -1057,3 +1034,50 @@ body { background: var(--white); }
 .card-grid .track-card + .result-info .pop { left: auto; right: 0; }
 .card-grid .track-card .result-photo { background: #efede8; }
 .card-grid .track-card:hover .result-photo { background: #e6e2db; }
+
+/* List: each track a card, its lights inside it; quiet icons, one alignment. */
+#shop-list .picks:not(.nested) { display: grid; gap: 12px; margin: 0 0 16px; }
+#shop-list .track-row { padding: 0; border: 1px solid var(--hair); background: var(--white); }
+#shop-list .track-row.is-picked { border-color: var(--select); box-shadow: inset 3px 0 0 var(--select); }
+#shop-list .track-row-head { display: flex; align-items: center; gap: 8px; padding: 10px 6px 10px 14px; background: #f6f4f0; }
+#shop-list .track-chip { flex: 1; min-width: 0; gap: 12px; min-height: 40px; padding: 0; border: 0; background: none; box-shadow: none; text-align: left; }
+#shop-list .track-chip:hover .track-title b { text-decoration: underline; text-underline-offset: 3px; }
+#shop-list .track-chip[aria-pressed="true"] { background: none; box-shadow: none; }
+#shop-list .track-no { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: #161616; color: #fff; font: 600 13px/1 var(--f-body); }
+#shop-list .track-chip[aria-pressed="true"] .track-no { background: var(--select); color: #161616; }
+.track-title { display: grid; gap: 2px; min-width: 0; }
+.track-title b { font: 600 var(--fs-body)/1.2 var(--f-body); color: var(--c-title); }
+.track-title small { color: var(--c-meta); font-size: var(--fs-meta); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#shop-list .track-row-head .icon-only { color: #8d877e; }
+#shop-list .track-row-head .icon-only:hover { color: var(--c-title); }
+#shop-list .picks.nested { margin: 0; padding: 0 6px 0 14px; border: 0; list-style: none; }
+#shop-list .light-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--hair); border-bottom: 0; }
+#shop-list .light-row:first-child { border-top: 0; }
+#shop-list .light-row .row-pic { display: grid; place-items: center; width: 52px; height: 52px; background: #f3f1ed; }
+#shop-list .light-row .row-pic img { width: 52px; height: 52px; padding: 4px; object-fit: contain; background: none; }
+#shop-list .row-text { min-width: 0; }
+#shop-list .row-name { margin: 0; }
+#shop-list .name-button { font: 600 var(--fs-body)/1.25 var(--f-body); }
+.row-meta { display: flex; align-items: center; gap: 6px; margin: 3px 0 0; color: var(--c-meta); font-size: var(--fs-meta); }
+.row-meta .swatch.dot { width: 10px; height: 10px; }
+.row-each { margin: 6px 0 0; }
+.row-each .edit-light { min-width: 26px; min-height: 26px; }
+.row-side { display: flex; align-items: center; gap: 2px; }
+#shop-list .stepper { border: 1px solid var(--hair); }
+#shop-list .stepper button { width: 30px; height: 30px; }
+#shop-list .stepper button .ico { width: 14px; height: 14px; }
+#shop-list .stepper output { width: 30px; height: 30px; border-color: var(--hair); font-size: var(--fs-meta); }
+#shop-list .row-side .icon-only { width: 34px; height: 34px; color: #8d877e; }
+#shop-list .row-side .icon-only:hover { color: var(--c-title); }
+.add-light-link { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 12px; padding: 6px 0; border: 0; background: none; color: var(--c-meta); font: 500 var(--fs-meta)/1 var(--f-body); cursor: pointer; }
+.add-light-link .ico { width: 14px; height: 14px; }
+.add-light-link:hover { color: var(--c-title); }
+#shop-list .drop { margin: 6px 0 0; }
+
+.chip-text { display: grid; gap: 2px; }
+.chip-text small { color: var(--c-meta); font: 400 11px/1.2 var(--f-body); }
+.light-chip.light-band-dim { border-left: 3px solid #797f89; }
+.light-chip.light-band-ok { border-left: 3px solid var(--select); }
+.light-chip.light-band-bright { border-left: 3px solid #bc603c; }
+.light-chip.light-band-dim .chip-word, .light-chip.light-band-bright .chip-word { color: var(--c-title); }
+.pop-note { display: block; color: var(--c-meta); font-size: 12px; line-height: 1.4; }

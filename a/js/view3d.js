@@ -100,10 +100,8 @@ const HALO_SIZE = 3;  // halo across, × the head's size (at least 6 cm)
 const POOL = 0.22;    // brightest a light pool adds, in display units
 const POOL_GAIN = 0.2; // pool brightness per (illuminance × exposure / π)
 
-// Side views: the walls in the order Front (as the 3D view looks), Right, Back, Left.
-export const SIDE_FACES = ['n', 'e', 's', 'w'];
-const ROOM_FOV = 38, SIDE_FOV = 60;   // a person's wide view when standing in the room
-const SIDE_EYE = 1.5, SIDE_REACH = 0.6, SIDE_TILT = 0.12; // eye height (m); look slightly up
+const ROOM_FOV = 38, UP_FOV = 60;  // a person's wide view when standing in the room
+const UP_EYE = 1.5, UP_FOV_MAX = 85; // Look up: eye height (m); the widest view it widens to
 
 export class View3D {
   constructor(host, handlers = {}) {
@@ -178,7 +176,7 @@ export class View3D {
       this.keepInRoom();
       this.watchMoving();
       // (Not while the picked item's toolbar shows: on a phone they would overlap.)
-      if (++this.frameNo % 15 === 0) this.centreChip.hidden = Boolean(this.tween) || !this.input || Boolean(this.on.toolsShown?.()) || this.mode === 'side' || this.roomInView() >= 1 / 3;
+      if (++this.frameNo % 15 === 0) this.centreChip.hidden = Boolean(this.tween) || !this.input || Boolean(this.on.toolsShown?.()) || this.mode === 'up' || this.roomInView() >= 1 / 3;
       this.hideNearWalls();
       this.updateMarkers();
       this.renderer.render(this.scene, this.camera);
@@ -222,8 +220,9 @@ export class View3D {
   resetView({ ease = false } = {}) {
     const { length: L, width: W, height: H } = this.input.room;
     const from = ease && this.pose();
-    this.setFov(this.mode === 'side' ? SIDE_FOV : ROOM_FOV);
-    if (this.mode === 'side') this.frameSide(this.sideFace);
+    this.setFov(this.mode === 'up' ? UP_FOV : ROOM_FOV);
+    this.controls.minPolarAngle = 0;
+    if (this.mode === 'up') this.frameUp();
     else if (this.mode === 'top') this.frameTop(L, W, H);
     else this.frame(L, W, H);
     if (from) this.glide(from, this.pose());
@@ -240,10 +239,9 @@ export class View3D {
     this.renderer.domElement.style.cursor = on ? 'grab' : '';
   }
 
-  setMode(mode, { ease = true, face = 'n' } = {}) {
-    this.mode = ['top', 'side'].includes(mode) ? mode : 'room';
-    this.sideFace = SIDE_FACES.includes(face) ? face : 'n';
-    if (this.input) this.resetView({ ease: ease && this.mode !== 'side' && this.camera.fov === ROOM_FOV });
+  setMode(mode, { ease = true } = {}) {
+    this.mode = ['top', 'up'].includes(mode) ? mode : 'room';
+    if (this.input) this.resetView({ ease: ease && this.mode !== 'up' && this.camera.fov === ROOM_FOV });
   }
 
   setFov(fov) {
@@ -252,61 +250,45 @@ export class View3D {
     this.camera.updateProjectionMatrix();
   }
 
-  // A side view: standing at one wall at eye height, looking straight across at the wall opposite,
-  // a little up so the ceiling and its lights show (like IKEA's side views). Dragging looks around
-  // from where you stand; the wheel and + / - step forward and back.
-  sidePose(face) {
-    const { length: L, width: W } = this.input.room;
-    const back = 0.12, eyeY = SIDE_EYE;
-    const half = face === 'n' || face === 's' ? W / 2 : L / 2;
-    const dir = { n: [0, 0, -1], s: [0, 0, 1], e: [1, 0, 0], w: [-1, 0, 0] }[face];
-    const eye = new THREE.Vector3(-dir[0] * (half - back), eyeY, -dir[2] * (half - back));
-    const target = eye.clone().add(new THREE.Vector3(dir[0] * SIDE_REACH, SIDE_REACH * SIDE_TILT, dir[2] * SIDE_REACH));
-    return { eye, target };
-  }
-
-  frameSide(face) {
+  // Look up: standing in the room at eye height, looking up at the lights (the middle of all the
+  // heads, else of the tracks, else the ceiling's middle), as a customer would see them. Dragging
+  // walks round under them, always looking up; the wheel and + / - step nearer or further.
+  frameUp() {
     this.tween = null;
-    const { eye, target } = this.sidePose(face);
+    const { length: L, width: W, height: H } = this.input.room;
+    // All the tracks and lights in view: step back (up to just inside the near wall) until the nearest
+    // and furthest of them fit the picture, widening the view (up to UP_FOV_MAX) when they still do
+    // not, then look up at their middle.
+    const box = new THREE.Box3();
+    for (const p of this.pickables) if (['track', 'light'].includes(p.userData.ref.type)) box.expandByObject(p);
+    if (box.isEmpty()) box.set(new THREE.Vector3(-1, H, -1), new THREE.Vector3(1, H, 1));
+    const top = Math.min(H, box.max.y), rise = Math.max(0.4, top - UP_EYE);
+    const halfV = (UP_FOV * Math.PI) / 360, halfW = Math.atan(Math.tan(halfV) * (this.camera.aspect || 1.5));
+    const fitV = 2 * halfV * 0.8, fitW = halfW * 0.85, cx = (box.min.x + box.max.x) / 2;
+    const halfSpan = (box.max.x - box.min.x) / 2 + 0.2;
+    let z = box.max.z + 0.3;
+    const wall = W / 2 - 0.15;
+    for (; z < wall; z += 0.1) {
+      const near = Math.atan2(rise, z - box.max.z), far = Math.atan2(rise, z - box.min.z);
+      if (near - far <= fitV && Math.atan2(halfSpan, z - box.max.z) <= fitW) break;
+    }
+    z = Math.min(z, wall);
+    const near = Math.atan2(rise, Math.max(0.05, z - box.max.z)), far = Math.atan2(rise, z - box.min.z), pitch = (near + far) / 2;
+    const needV = (near - far) / 0.8, aspect = this.camera.aspect || 1.5;
+    const needW = 2 * Math.atan(Math.tan(Math.atan2(halfSpan, Math.max(0.3, z - (box.min.z + box.max.z) / 2)) / 0.85) / aspect);
+    this.setFov(Math.min(UP_FOV_MAX, Math.max(UP_FOV, (Math.max(needV, needW) * 180) / Math.PI)));
+    const eye = new THREE.Vector3(Math.min(L / 2 - 0.3, Math.max(-L / 2 + 0.3, cx)), UP_EYE, z);
+    const target = eye.clone().add(new THREE.Vector3(0, Math.sin(pitch), -Math.cos(pitch)).multiplyScalar(rise / Math.sin(pitch)));
     this.camera.position.copy(eye);
     this.controls.target.copy(target);
     this.lastTarget = null;
-    this.controls.maxPolarAngle = Math.PI * 0.9;
-    this.controls.minDistance = SIDE_REACH * 0.5;
-    this.controls.maxDistance = SIDE_REACH * 1.5;
+    const d = eye.distanceTo(target);
+    this.controls.minDistance = Math.min(0.6, d * 0.5);
+    this.controls.maxDistance = Math.max(d * 1.3, d + 0.3);
+    this.controls.minPolarAngle = Math.PI * 0.58;  // always below the ceiling, looking up
+    this.controls.maxPolarAngle = Math.PI * 0.85;
     this.controls.update();
     this.userMoved = false;
-  }
-
-  // Small pictures of the four side views (for the Side views menu): rendered now, from the room as
-  // it is, then the view goes back to where it was. Front looks the way the 3D view does.
-  sideThumbs(w = 240, h = 150) {
-    if (!this.input) return [];
-    const keep = { ...this.pose(), fov: this.camera.fov, aspect: this.camera.aspect };
-    const out = document.createElement('canvas'); out.width = w; out.height = h;
-    const g = out.getContext('2d');
-    const src = this.renderer.domElement;
-    const shots = SIDE_FACES.map((face) => {
-      const p = this.sidePose(face);
-      this.setFov(SIDE_FOV);
-      this.camera.position.copy(p.eye);
-      this.camera.lookAt(p.target);
-      this.camera.updateMatrixWorld();
-      this.hideNearWalls();
-      this.renderer.render(this.scene, this.camera);
-      // The middle of the canvas at the thumbnail's shape.
-      const sa = src.width / src.height, ta = w / h;
-      const sw = sa > ta ? src.height * ta : src.width, sh = sa > ta ? src.height : src.width / ta;
-      g.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h);
-      try { return out.toDataURL('image/jpeg', 0.8); } catch { return ''; }
-    });
-    this.setFov(keep.fov);
-    this.camera.position.copy(keep.eye);
-    this.controls.target.copy(keep.target);
-    this.camera.lookAt(keep.target);
-    this.controls.update();
-    this.renderer.render(this.scene, this.camera);
-    return shots;
   }
 
   // Top view: looking straight down, the whole floor plan in view; the ceiling is see-through
@@ -626,7 +608,9 @@ export class View3D {
     this.pickables.push(proxy);
     // The picked item; a picked track's whole run (its joined pieces are one track).
     const picked = this.selected && this.selected.type === ref.type && this.selected.id === ref.id;
-    if (picked || (ref.type === 'track' && this.selRun?.has(ref.id))) {
+    // A picked track's pieces and curves share one outline (drawn once the whole run is in: drawM7).
+    if (ref.type === 'track' && this.selRun?.has(ref.id) && this.runBox) this.runBox.union(box);
+    else if (picked || (ref.type === 'track' && this.selRun?.has(ref.id))) {
       const helper = new THREE.Box3Helper(box.expandByScalar(0.02), ACCENT);
       this.root.add(helper);
     }
@@ -945,6 +929,7 @@ export class View3D {
     const outside = new Set(markers.filter((m) => m.key.startsWith('outside:')).map((m) => m.key.split(':')[1]));
     const sources = [];
     this.selRun = this.selected?.type === 'track' ? new Set(runOf(L, this.selected.id)) : null;
+    this.runBox = this.selRun ? new THREE.Box3() : null;
     const place = (obj, face) => {
       this.root.add(obj);
       if (face) { obj.userData.face = face; this.wallItems.push(obj); }
@@ -985,6 +970,8 @@ export class View3D {
         if (!c) continue;
         const pts = c.points.map((p) => { const r = surfacePoint(L, t.surface, p.u, p.v); return this.at(r.x / 1000, r.y / 1000, r.z / 1000); });
         const Z = new THREE.Vector3(...TOWARD[t.surface]);
+        // One curved piece: its short straight bits drawn as one object, picked and outlined as one.
+        const arc = new THREE.Group();
         for (let i = 1; i < pts.length; i++) {
           const a = pts[i - 1], b = pts[i], len = a.distanceTo(b);
           if (len < 1e-4) continue;
@@ -993,9 +980,10 @@ export class View3D {
           const seg = this.trueFinish(trackMesh(THREE, { ...t, lengthMm: len * 1000 + 1 }));
           seg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
           seg.position.copy(a).add(b).multiplyScalar(0.5).addScaledVector(Z, f.recessed ? (f.spec.profile.h - 1) / 1000 : 0);
-          place(seg, f.face);
-          this.addPickable(seg, { type: 'track', id: t.id }, f.face);
+          arc.add(seg);
         }
+        place(arc, f.face);
+        this.addPickable(arc, { type: 'track', id: t.id }, f.face);
       }
       if (t.type === 'M7H' && t.surface === 'ceiling' && t.dropMm > 0) {
         for (const p of [f.a, f.b]) {
@@ -1021,6 +1009,8 @@ export class View3D {
         }
       }
     }
+    if (this.runBox && !this.runBox.isEmpty()) this.root.add(new THREE.Box3Helper(this.runBox.expandByScalar(0.02), ACCENT));
+    this.runBox = null;
     for (const l of L.lights) {
       const t = L.tracks.find((x) => x.id === l.track);
       const found = variantByCode(l.code);

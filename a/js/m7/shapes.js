@@ -1,9 +1,9 @@
 // Ready-made track shapes and two-point drawing, shared by both M7 planners (moved from B's
 // m7/js/track-step.js, same behaviour). Each returns { layout, ids, notice, fitMm }: nothing is
 // placed when it does not fit, and fitMm is the longest 0.1 m length that does (0: none).
-import { addTrack, surfaceSize, roundLength, longestFit, metres, moveShape, LENGTH_STEP_MM } from './layout.js';
+import { addTrack, surfaceSize, roundLength, longestFit, metres, moveShape, runOf, LENGTH_STEP_MM } from './layout.js';
 import { grow } from './grow.js';
-import { CURVE_TYPES } from './curves.js';
+import { CURVE_TYPES, curveAt } from './curves.js';
 
 const snap = (n) => Math.round(n / 50) * 50;
 
@@ -99,4 +99,56 @@ function addCurved(L, shape, { type, finish }) {
   const mid = (k) => (Math.min(...ts.map((x) => x[k])) + Math.max(...ts.map((x) => x[k] + (x.axis === k ? x.lengthMm : 0)))) / 2;
   layout = moveShape(layout, id, snap(size.u / 2 - mid('u')), snap(size.v / 2 - mid('v')));
   return { layout, ids: [id, bent.id], notice: fit !== type ? 'Curves come in the surface and recessed tracks, so this one is on the surface.' : '', fitMm: null };
+}
+
+// ---- Keeping a new shape clear of the tracks already there ----
+// Where tracks lie: a box (surface, u0..u1, v0..v1, mm) round each straight and each curve.
+const BAND_MM = 60;   // a track's width, about
+export const CLEAR_MM = 400; // the gap a new shape keeps from other tracks on the same surface
+function boxes(L, ids) {
+  const out = [];
+  for (const t of L.tracks.filter((x) => ids.has(x.id))) {
+    const u0 = t.u, v0 = t.v, u1 = t.u + (t.axis === 'u' ? t.lengthMm : 0), v1 = t.v + (t.axis === 'v' ? t.lengthMm : 0);
+    out.push({ s: t.surface, u0: u0 - BAND_MM / 2, u1: u1 + BAND_MM / 2, v0: v0 - BAND_MM / 2, v1: v1 + BAND_MM / 2 });
+    for (const k of t.links) {
+      if (k.corner !== 'curve') continue;
+      const c = curveAt(t, k);
+      if (!c) continue;
+      const us = c.points.map((p) => p.u), vs = c.points.map((p) => p.v);
+      out.push({ s: t.surface, u0: Math.min(...us) - BAND_MM / 2, u1: Math.max(...us) + BAND_MM / 2, v0: Math.min(...vs) - BAND_MM / 2, v1: Math.max(...vs) + BAND_MM / 2 });
+    }
+  }
+  return out;
+}
+const meets = (a, b, gap) => a.s === b.s && a.u0 < b.u1 + gap && b.u0 < a.u1 + gap && a.v0 < b.v1 + gap && b.v0 < a.v1 + gap;
+export function overlaps(L, newIds, gap = CLEAR_MM) {
+  const mine = new Set(newIds), theirs = new Set(L.tracks.filter((t) => !mine.has(t.id)).map((t) => t.id));
+  const a = boxes(L, mine), b = boxes(L, theirs);
+  return a.some((x) => b.some((y) => meets(x, y, gap)));
+}
+const inside = (L, ids) => boxes(L, new Set(ids)).every((x) => {
+  const size = surfaceSize(L, x.s);
+  return x.u0 >= 50 && x.v0 >= 50 && x.u1 <= size.u - 50 && x.v1 <= size.v - 50;
+});
+
+// A shape just added (result.ids in result.layout) that runs into other tracks is moved, as a whole,
+// to the nearest place on its surface where it keeps CLEAR_MM from them. With no such place it stays
+// where it is, and the notice says so.
+export function keepClear(result) {
+  const { layout, ids } = result;
+  if (!ids?.length || !overlaps(layout, ids)) return result;
+  const run = runOf(layout, ids[0]).length ? runOf(layout, ids[0]) : ids;
+  const t = layout.tracks.find((x) => x.id === ids[0]);
+  const size = surfaceSize(layout, t.surface), step = 100;
+  const tries = [];
+  for (let du = -size.u; du <= size.u; du += step) for (let dv = -size.v; dv <= size.v; dv += step) tries.push([du, dv]);
+  tries.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+  for (const [du, dv] of tries) {
+    const moved = moveShape(layout, ids[0], du, dv);
+    const nt = moved.tracks.find((x) => x.id === ids[0]);
+    if (nt.u - t.u !== du || nt.v - t.v !== dv) continue; // held back by a wall: tried elsewhere
+    if (!overlaps(moved, run) && inside(moved, run)) return { ...result, layout: moved };
+  }
+  const note = 'It crosses another track: drag it to a clear spot.';
+  return { ...result, notice: result.notice ? `${result.notice} ${note}` : note };
 }

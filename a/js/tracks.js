@@ -12,7 +12,7 @@ import {
 import { FAMILIES, variantByCode, TRACKS } from './m7/catalog.js';
 import { isStand, soarByModel, SOAR_BASES, addStand, moveStand, standFacing } from './m7/soar.js';
 import { CURVE_TYPES } from './m7/curves.js';
-import { addShape } from './m7/shapes.js';
+import { addShape, keepClear } from './m7/shapes.js';
 import { check } from './m7/rules.js';
 import { fixturesForCalc } from './m7/light.js';
 
@@ -149,16 +149,16 @@ export function tryAddTrack(L, { surface = 'ceiling', type = 'M7A', lengthMm = 2
 export const NEW_TRACK_MM = 2000;
 export function addReady(L, shape, { surface = 'ceiling', type = 'M7A', finish = DEFAULT_TRACK_FINISH } = {}) {
   const one = (mm) => {
-    if (shape !== 'straight') return addShape(L, shape, { surface, type, finish, lengthMm: mm });
+    if (shape !== 'straight') return keepClear(addShape(L, shape, { surface, type, finish, lengthMm: mm }));
     const r = tryAddTrack(L, { surface, type, finish, lengthMm: mm, designer: true });
-    return { layout: r.layout, ids: r.id ? [r.id] : [], fitMm: r.fit };
+    return keepClear({ layout: r.layout, ids: r.id ? [r.id] : [], fitMm: r.fit });
   };
   const first = one(NEW_TRACK_MM);
-  if (first.ids.length) return { layout: first.layout, ids: first.ids, notice: null };
+  if (first.ids.length) return { layout: first.layout, ids: first.ids, notice: first.notice || null };
   const fit = Math.min(first.fitMm || 0, NEW_TRACK_MM);
   if (fit >= MIN_TRACK_MM) {
     const r = one(fit);
-    if (r.ids.length) return { layout: r.layout, ids: r.ids, notice: `Shortened to ${metres(fit)} m to fit.` };
+    if (r.ids.length) return { layout: r.layout, ids: r.ids, notice: `Shortened to ${metres(fit)} m to fit.${r.notice ? ` ${r.notice}` : ''}` };
   }
   const where = shape === 'straight' ? 'Try another wall or a bigger room.' : 'Try a bigger room.';
   return { layout: L, ids: [], notice: `${DOES_NOT_FIT} ${where}`, bad: true };
