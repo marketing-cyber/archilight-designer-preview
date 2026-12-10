@@ -616,7 +616,7 @@ export class View3D {
 
     for (const d of inp.down) {
       const p = productByHandle(d.handle);
-      const g = realModel(d.handle, rebuildLater) || downlightModel(p, inp.finish, { inCeiling: this.light.inCeiling });
+      const g = realModel(d.handle, rebuildLater) || downlightModel(p, inp.finish);
       g.position.copy(this.at(d.x, d.y, H));
       this.lightUp(g, color, this.glowFor(d.lm, 0.005, lv(d.role)));
       this.root.add(g);

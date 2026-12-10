@@ -37,8 +37,9 @@ function open(b) {
   pop.classList.remove('pop-up');
   pop.style.left = '0px';
   pop.style.maxHeight = '';
-  const r = pop.getBoundingClientRect(), w = doc.documentElement.clientWidth;
-  const shift = r.right > w - 8 ? w - 8 - r.right : r.left < 8 ? 8 - r.left : 0;
+  // Sideways: inside the window and inside the panel it is in (a panel must never scroll sideways).
+  const r = pop.getBoundingClientRect(), { left, right } = visibleBox(b);
+  const shift = r.right > right - 8 ? right - 8 - r.right : r.left < left + 8 ? left + 8 - r.left : 0;
   pop.style.left = `${Math.round(shift)}px`;
   // Up or down: whichever side has room for all of it (below first). If neither does, the side
   // with more room, with a scroll inside the popover. Room ends at a scrolling panel's edge, and at
@@ -58,12 +59,13 @@ function visibleBox(el) {
   const doc = el.ownerDocument, win = doc.defaultView;
   const cs = win.getComputedStyle(doc.documentElement);
   let top = parseFloat(cs.scrollPaddingTop) || 0, bottom = win.innerHeight - (parseFloat(cs.scrollPaddingBottom) || 0);
+  let left = 0, right = doc.documentElement.clientWidth;
   for (let p = el.parentElement; p && p !== doc.body; p = p.parentElement) {
-    if (!/(auto|scroll|hidden)/.test(win.getComputedStyle(p).overflowY)) continue;
-    const r = p.getBoundingClientRect();
-    top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom);
+    const s = win.getComputedStyle(p), r = p.getBoundingClientRect();
+    if (/(auto|scroll|hidden|clip)/.test(s.overflowY)) { top = Math.max(top, r.top); bottom = Math.min(bottom, r.bottom); }
+    if (/(auto|scroll|hidden|clip)/.test(s.overflowX)) { left = Math.max(left, r.left); right = Math.min(right, r.right); }
   }
-  return { top, bottom };
+  return { top, bottom, left, right };
 }
 
 // Call once per document. Works for buttons added later (delegated).

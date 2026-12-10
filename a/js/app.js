@@ -25,7 +25,7 @@ const MAX_LIGHTS = 60;
 const narrow = () => window.matchMedia('(max-width: 760px)').matches;
 
 const app = {
-  state: null, selected: null, notices: [], dayPref: true, day: false, windowed: true, dayHinted: false, lightsOn: true, inCeiling: false,
+  state: null, selected: null, notices: [], dayPref: true, day: false, windowed: true, dayHinted: false, lightsOn: true,
   query: '', filter: 'all', page: 0,
   view3d: null, view3dFailed: false, history: [],
   add: { surface: 'ceiling', type: 'M7A', finish: T.DEFAULT_TRACK_FINISH, msg: null },
@@ -365,10 +365,25 @@ const wattRange = (w) => (w.length > 1 ? `${Math.min(...w)}–${Math.max(...w)} 
 // dragged into the room like any light card. Open while searching, so the match shows.
 const sizeWord = (type, x) => (type === 'linear' ? `${x.lengthMm / 10} cm · ${x.watts} W`
   : type === 'pendant' && x.bodySize ? `${x.bodySize.h / 10} cm · ${x.watts} W` : `${x.watts} W${x.beamDeg ? ` · ${x.beamDeg}°` : ''}`);
+// What (i) shows for a light: its photo, name and type, a few facts as tags, its colours as dots.
+const span = (a, unit) => (a.length ? (Math.min(...a) === Math.max(...a) ? `${a[0]}${unit}` : `${Math.min(...a)}–${Math.max(...a)}${unit}`) : '');
+function productPop(e, codeLine = '') {
+  const vs = e.family.variants, v = e.variant || vs[0];
+  const beams = [...new Set(vs.flatMap((x) => (x.beamOptionsDeg?.length ? x.beamOptionsDeg : x.beamDeg ? [x.beamDeg] : [])))];
+  const cct = [...new Set(vs.flatMap((x) => x.cct || []))];
+  const tags = [wattRange(e.watts), beams.length ? `${span(beams, '°')} beam` : '', span(cct, ' K'), v.cri ? `CRI ${v.criComparison === '>' ? '>' : ''}${v.cri}` : ''].filter(Boolean);
+  const fin = e.finishes || [];
+  return `<span class="prod-pop">
+    <span class="prod-pop-head"><span class="prod-pop-pic">${pic(e.model, null, e.type, true)}</span><span class="prod-pop-name"><b>${esc(e.name)}</b><small>${esc(C.TYPES[e.type])}${vs.length > 1 ? ` · ${vs.length} sizes` : ''}</small></span></span>
+    <span class="prod-pop-tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</span>
+    ${fin.length ? `<span class="prod-pop-colours" role="img" aria-label="${esc(`Colours: ${fin.map((f) => f.name).join(', ')}`)}">${fin.map((f) => `<span class="swatch dot" style="background:${C.swatch(f.code)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}
+    ${codeLine ? `<small class="prod-pop-code">${codeLine}</small>` : ''}
+  </span>`;
+}
+
 function seriesRow(e, inRoom, codesInRoom, open) {
   const vs = e.family.variants, n = vs.length;
-  const facts = popText(`<b>${esc(e.name)}</b> · ${esc(C.TYPES[e.type])}`, `${wattRange(e.watts)}`,
-    e.finishes?.length ? `Colours: ${esc(e.finishes.map((x) => x.name).join(', '))}` : '', 'Open it, then drag a product into the room or tap to add it.');
+  const facts = productPop(e);
   const item = (x) => {
     const here = x.code && codesInRoom.has(x.code), pinned = e.matched && x.code === e.code;
     return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"` : ''} aria-label="${esc(`${e.name} ${x.model}, ${sizeWord(e.type, x)}${here ? ', in the room' : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `${x.model} · order code ${x.code}` : `${x.model}: order code to be confirmed by Archilight`)}">
@@ -389,15 +404,7 @@ function seriesRow(e, inRoom, codesInRoom, open) {
 
 // A light card: photo, name and watts. Type, codes, beam and colour temperature are behind (i).
 function resultCard(e, inRoom) {
-  const v = e.variant || e.family.variants[0];
-  const beams = [...new Set(e.family.variants.map((x) => x.beamDeg).filter(Boolean))];
-  const ccts = v.cct?.length ? `${Math.min(...v.cct)}–${Math.max(...v.cct)} K` : '';
-  const facts = popText(
-    `<b>${esc(e.name)}</b> · ${esc(C.TYPES[e.type])}`,
-    `${wattRange(e.watts)}${beams.length ? ` · beam ${beams.join(', ')}°` : ''}${ccts ? ` · ${ccts}` : ''}`,
-    `Model ${esc(e.model)} · order code ${esc(e.code || 'to be confirmed by Archilight')}`,
-    e.finishes?.length ? `Colours: ${esc(e.finishes.map((x) => x.name).join(', '))}` : '',
-    e.code ? 'Drag it into the room, or tap to add it.' : 'Cannot be added until its order code is confirmed.');
+  const facts = productPop(e, `${esc(e.model)} · ${e.code ? esc(e.code) : 'code to be confirmed'}`);
   return `<div class="result-wrap"><button type="button" class="result${inRoom ? ' is-in-room' : ''}${e.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(e.code || '')}"${e.code ? ` data-drag-code="${esc(e.code)}" data-drag-name="${esc(e.name)}"` : ''} aria-label="${esc(`${e.name}, ${C.TYPES[e.type]}, ${wattRange(e.watts)}${inRoom ? ', in the room' : ''}${e.code ? '' : ', order code to be confirmed'}`)}">
       ${inRoom ? `<span class="result-marker">${ICON.check}</span>` : ''}
       <span class="result-photo">${pic(e.model, null, e.type, true)}</span>
@@ -727,26 +734,27 @@ function card(L = app.state) {
 
 const BAND_WORD = { dim: 'Too dim', ok: 'Just right', bright: 'Too bright' };
 
-// The light level: a sun on a Too dim / Just right / Too bright bar and one word; the numbers and
-// the reasons are behind (i).
-function lightSummaryHtml() {
+// The light level: a small chip on the room picture (top left), one word and a little Too dim /
+// Just right / Too bright bar. Tap it for the numbers and the reasons. Hidden in an empty room.
+function lightChipHtml() {
   const c = card();
-  if (!c) return '<div class="light-summary"><p class="light-summary-none">Estimate unavailable</p></div>';
+  if (!c) return '';
   const word = BAND_WORD[c.band] || 'Light level';
   const lit = app.state.lights.length;
-  const even = !lit ? '' : c.evenness === 'Even light' ? icon('even_light', 'Even light', 'evenness') : icon('patchy', 'Patchy light', 'evenness');
-  const info = infoButton('light-level', 'About the light level', popText(
-    `<b>${esc(c.headline)}</b>. ${esc(c.evenness)}.`,
-    `${esc(c.numbers)} (estimate).`,
-    'Left of the bar: too dim. Middle: just right. Right: brighter than needed.',
-    c.advice ? esc(c.advice) : '',
-    c.assumes && lit ? esc(c.assumes) : ''));
-  return `<div class="light-summary light-band-${c.band || 'none'}">
-      <div class="light-summary-top">${icon('sun')}<p class="light-summary-headline"><span class="sr">Estimated light level: </span>${esc(word)}</p>${even}${info}</div>
-      ${c.marker == null ? '' : `<div class="light-scale" role="img" aria-label="${esc(`${c.headline}, on a scale from too dim through just right to too bright`)}">
-        <div class="light-scale-track"><span class="light-scale-marker" style="left:${c.marker.toFixed(1)}%" aria-hidden="true">${icon('sun')}</span></div>
-      </div>`}
-    </div>`;
+  const details = popText(
+    `<b>${esc(c.headline)}</b>${lit ? ` · ${esc(c.evenness)}` : ''}`,
+    `${esc(c.numbers)} (estimate)`,
+    c.advice ? esc(c.advice) : '');
+  const bar = c.marker == null ? '' : `<span class="chip-scale" aria-hidden="true"><i style="left:${c.marker.toFixed(1)}%"></i></span>`;
+  return `<span class="pop-wrap light-chip-wrap"><button type="button" class="light-chip light-band-${c.band || 'none'}" data-pop="light-level" aria-expanded="false" aria-controls="pop-light-level" aria-label="${esc(`Light level: ${c.headline}. More about it`)}" title="Light level">${icon('sun')}<span class="chip-word">${esc(word)}</span>${bar}</button><span class="pop" id="pop-light-level" role="dialog" aria-label="About the light level" tabindex="-1" hidden>${details}</span></span>`;
+}
+
+function renderLightChip() {
+  const box = $('#light-chip');
+  const html = itemCount() ? lightChipHtml() : '';
+  box.hidden = !html;
+  const open = box.querySelector('[aria-expanded="true"]');
+  if (box.dataset.html !== html && !open) { box.innerHTML = html; box.dataset.html = html; }
 }
 
 function announceLight() {
@@ -780,6 +788,7 @@ function renderShop() {
   renderItem();
   renderAdd();
   renderList();
+  renderLightChip();
   renderEditor();
   renderBars();
   announceLight();
@@ -865,7 +874,7 @@ function renderList() {
   $('#notices').innerHTML = app.notices.map((n) => `<p class="notice">${esc(n)}</p>`).join('');
   $('#shop-list').innerHTML = `
     <div class="list-head"><h2 class="list-title" id="chosen-heading" tabindex="-1">In the room</h2>${L.tracks.length ? iconButton('remove', 'Remove all tracks and lights', 'data-action="clear-all"', 'remove-all') : ''}</div>
-    ${count ? lightSummaryHtml() : `<p class="empty-list">Nothing here yet.</p><button type="button" class="with-icon soft-button" data-tab="add">${icon('plus')}<span>Add a track</span></button>`}
+    ${count ? '' : `<p class="empty-list">Nothing here yet.</p><button type="button" class="with-icon soft-button" data-tab="add">${icon('plus')}<span>Add a track</span></button>`}
     ${issues.length ? `<div class="warnings" role="group" aria-label="Things to check"><div class="pick-label">${icon('warning')}<span>Check ${issues.length}</span>${infoButton('checks-info', 'About these checks', popText('Warnings never stop you.', 'Red and amber dots in the room show where.', 'Archilight checks them with your enquiry.'))}</div>${issues.map((i) => `<button type="button" class="warning ${i.severity}" data-marker="${esc(T.markerKey(i))}" data-pick="${i.where.light ? 'light' : 'track'}" data-id="${esc(i.where.light || i.where.track)}" title="${esc(issueWhere(L, i))}"><span class="sr">${esc(issueWhere(L, i))}: </span>${esc(i.message)}</button>`).join('')}</div>` : ''}
     ${rows.length ? `<ul class="picks">${rows.map((r) => {
       const tr = L.tracks.find((x) => x.id === r.id);
@@ -888,7 +897,7 @@ function renderList() {
     <p class="distributor"><a class="text-link" href="${DISTRIBUTOR.url}" target="_blank" rel="noopener" title="${esc(`Archilight is sold in New Zealand by ${DISTRIBUTOR.name}`)}">Sold by ${esc(DISTRIBUTOR.name)} ${icon('out')}</a></p>`;
 }
 
-// The tabs, the room bar (count) and the view bar (which view, Edit room open).
+// The tabs, the room bar (count) and the view bar (which view).
 function renderBars() {
   const n = itemCount();
   $('#count-n').textContent = String(n);
@@ -903,7 +912,6 @@ function renderBars() {
   $('#pane-add').hidden = app.tab !== 'add';
   $('#pane-list').hidden = app.tab !== 'list';
   $('#pane-room').hidden = app.tab !== 'room';
-  $('#edit-room').setAttribute('aria-pressed', String(app.tab === 'room' && !app.itemOpen));
   $('#view-3d').setAttribute('aria-pressed', String(app.viewMode === 'room'));
   $('#view-top').setAttribute('aria-pressed', String(app.viewMode === 'top'));
   $('#view-move').setAttribute('aria-pressed', String(Boolean(app.moveMode)));
@@ -934,12 +942,6 @@ async function shareLink() {
     // Copying is blocked: show the link in a field, already selected, and keep it open until closed.
     toast('Copy this link to share the plan.', { see: false, link: location.href });
   }
-}
-
-// Edit room (view bar): the Room tab, in view (on a phone the panel is under the picture).
-function setRoomOpen(open) {
-  setTab(open ? 'room' : 'add');
-  if (open) { $('#tab-room').scrollIntoView({ block: 'nearest' }); ($('#room-grid [aria-pressed="true"]') || $('#tab-room')).focus({ preventScroll: true }); }
 }
 
 function setViewMode(mode) {
@@ -1056,7 +1058,7 @@ function draw3d() {
   if (!app.view3d) return;
   app.view3d.ghost = app.ghost || null;
   app.view3d.selected = app.selected;
-  app.view3d.update(T.sceneInputs(app.state), { day: app.day, noWindow: !app.windowed, inCeiling: app.inCeiling, levels: app.lightsOn ? { ambient: 1, task: 1, accent: 1, decor: 1 } : { ambient: 0, task: 0, accent: 0, decor: 0 } });
+  app.view3d.update(T.sceneInputs(app.state), { day: app.day, noWindow: !app.windowed, levels: app.lightsOn ? { ambient: 1, task: 1, accent: 1, decor: 1 } : { ambient: 0, task: 0, accent: 0, decor: 0 } });
   // A track or light just picked or added: bring its track into view if it is not (after the room is
   // drawn). Picking never turns the view; adding may move nearer to lights too small to see.
   if (app.focus) {
@@ -1105,7 +1107,7 @@ async function renderStage() {
   app.windowed = windowed;
   app.day = windowed && app.dayPref;
   $('#day').hidden = !windowed;
-  for (const [id, on] of [['lights', app.lightsOn], ['day', app.day], ['in-ceiling', app.inCeiling]]) {
+  for (const [id, on] of [['lights', app.lightsOn], ['day', app.day]]) {
     $(`#${id}`).setAttribute('aria-pressed', String(on));
   }
   await ensure3d();
@@ -1437,7 +1439,6 @@ function init() {
   });
   $('#zoom-in').addEventListener('click', () => app.view3d?.zoomBy(0.8));
   $('#zoom-out').addEventListener('click', () => app.view3d?.zoomBy(1.25));
-  $('#edit-room').addEventListener('click', () => setRoomOpen(!(app.tab === 'room' && !app.itemOpen)));
   $('#undo').addEventListener('click', undo);
   $('#share').addEventListener('click', shareLink);
   $('#toast-close').addEventListener('click', () => { $('#toast').hidden = true; $('#share').focus(); });
@@ -1456,7 +1457,6 @@ function init() {
     renderStage(); renderHint();
   });
   $('#lights').addEventListener('click', () => { app.lightsOn = !app.lightsOn; renderStage(); });
-  $('#in-ceiling').addEventListener('click', () => { app.inCeiling = !app.inCeiling; renderStage(); });
   $('#toast-see').addEventListener('click', () => { $('#toast').hidden = true; window.scrollTo({ top: 0, behavior: 'smooth' }); });
   document.addEventListener('keydown', (e) => {
     const typing = e.target.closest('input, textarea, select');

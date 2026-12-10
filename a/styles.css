@@ -977,3 +977,39 @@ body { background: var(--white); }
 .room-ask-keys button.primary { background: var(--ink); color: #fff; }
 .room-ask-keys button.text-link { border: 0; text-decoration: underline; padding: 0 6px; }
 @media (max-width: 760px) { #pane-room { padding: 14px 16px 22px; } }
+
+/* Light level chip: top left of the room picture. One word and a small bar; (tap) the details. */
+.light-chip-slot { grid-area: 1 / 1; align-self: start; justify-self: start; z-index: 4; margin: 16px; }
+.light-chip-slot[hidden] { display: none; }
+.light-chip { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border: 1px solid var(--hair); background: rgba(244, 244, 240, .94); box-shadow: 0 1px 6px rgb(0 0 0 / .1); color: var(--c-title); font: 600 var(--fs-body)/1 var(--f-body); cursor: pointer; }
+.light-chip:hover, .light-chip[aria-expanded="true"] { background: var(--white); }
+.light-chip:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.light-chip .ico, .light-chip .ui-icon { width: 18px; height: 18px; }
+.light-chip.light-band-dim .chip-word { color: #5b616b; }
+.light-chip.light-band-bright .chip-word { color: #8f3f22; }
+.chip-scale { position: relative; width: 44px; height: 4px; background: linear-gradient(to right, #797f89 0 33.333%, #b08d57 33.333% 66.667%, #bc603c 66.667%); }
+.chip-scale i { position: absolute; top: 50%; width: 10px; height: 10px; border: 1.5px solid var(--c-title); border-radius: 50%; background: #fff; transform: translate(-50%, -50%); }
+.light-chip-wrap .pop { left: 0; right: auto; }
+@media (max-width: 760px) {
+  .light-chip-slot { margin: 8px; }
+  .light-chip { min-height: 36px; padding: 0 10px; gap: 6px; font-size: var(--fs-meta); }
+  .chip-scale { width: 32px; }
+  .stage-view:has(.stage-hint:not(.is-empty)) .light-chip-slot { display: none; } /* a hint (something picked) has the top */
+}
+
+/* An open (i) sits above the (i) buttons of the rows after it. */
+.pop-wrap:has(> [aria-expanded="true"]) { z-index: 40; }
+
+/* A light's (i): photo, name, a few tags, colour dots. */
+.pop:has(.prod-pop) { width: min(272px, calc(100vw - 32px)); padding: 12px; }
+.prod-pop { display: grid; gap: 10px; }
+.prod-pop-head { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; }
+.prod-pop-pic { display: grid; place-items: center; width: 56px; height: 56px; background: var(--sage); overflow: hidden; }
+.prod-pop-pic img { width: 100%; height: 100%; object-fit: contain; }
+.prod-pop-name { display: grid; gap: 2px; }
+.prod-pop-name b { font-size: var(--fs-block); }
+.prod-pop-name small, .prod-pop-code { color: var(--c-meta); font-size: var(--fs-meta); }
+.prod-pop-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.prod-pop-tags span { padding: 2px 7px; background: var(--sage); color: var(--c-title); font-size: var(--fs-meta); line-height: 18px; white-space: nowrap; }
+.prod-pop-colours { display: flex; flex-wrap: wrap; gap: 6px; }
+.prod-pop-colours .swatch.dot { width: 16px; height: 16px; }
