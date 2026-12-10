@@ -135,11 +135,11 @@ const axisFor = (L, surface) => {
 // Add a track, or say it does not fit and offer the longest 0.1 m length that does (0: none).
 // New tracks are black (F09): it shows best on a white ceiling and is the catalogue's common pick.
 export const DEFAULT_TRACK_FINISH = 'F09';
-export function tryAddTrack(L, { surface = 'ceiling', type = 'M7A', lengthMm = 2000, finish = DEFAULT_TRACK_FINISH } = {}) {
+export function tryAddTrack(L, { surface = 'ceiling', type = 'M7A', lengthMm = 2000, finish = DEFAULT_TRACK_FINISH, designer = false } = {}) {
   const len = roundLength(lengthMm);
   const fit = longestFit(L, surface, axisFor(L, surface));
   if (len > fit) return { layout: L, id: null, fit, message: DOES_NOT_FIT };
-  const r = addTrack(L, { surface, type, lengthMm: len, finish });
+  const r = addTrack(L, { surface, type, lengthMm: len, finish, designer });
   return { layout: r.layout, id: r.id, fit, message: null };
 }
 
@@ -150,7 +150,7 @@ export const NEW_TRACK_MM = 2000;
 export function addReady(L, shape, { surface = 'ceiling', type = 'M7A', finish = DEFAULT_TRACK_FINISH } = {}) {
   const one = (mm) => {
     if (shape !== 'straight') return addShape(L, shape, { surface, type, finish, lengthMm: mm });
-    const r = tryAddTrack(L, { surface, type, finish, lengthMm: mm });
+    const r = tryAddTrack(L, { surface, type, finish, lengthMm: mm, designer: true });
     return { layout: r.layout, ids: r.id ? [r.id] : [], fitMm: r.fit };
   };
   const first = one(NEW_TRACK_MM);
@@ -345,7 +345,7 @@ export function spaceEvenly(L, trackId, newest = null) {
     lights: L.lights.map((l) => (at.has(l.id) ? { ...l, offsetMm: at.get(l.id) } : l)) };
 }
 const spread = (L, trackId, newest) => (L.tracks.find((t) => t.id === trackId)?.byHand
-  || L.lights.filter((l) => l.track === trackId).length < 2 ? L : spaceEvenly(L, trackId, newest));
+  || !L.lights.some((l) => l.track === trackId) ? L : spaceEvenly(L, trackId, newest)); // one light: the middle
 const byHand = (L, trackId) => ({ ...L, tracks: L.tracks.map((t) => (t.id === trackId && !t.byHand ? { ...t, byHand: true } : t)) });
 
 // A picked light: onto `trackId` if it is a track in the room, else onto a new 2 m surface track

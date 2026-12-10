@@ -165,10 +165,10 @@ function removeRow(key) {
 function render() { keepFocus(() => { renderSpace(); renderShop(); }); renderStage(); }
 
 // Rendering replaces controls: give focus back to the same control, found by its data-* identity.
-const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight', 'lightModel', 'series', 'lightAim', 'swap', 'itemPic'];
+const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight', 'lightModel', 'series', 'lightAim', 'swap', 'itemPic', 'roomGo', 'how'];
 function keepFocus(fn) {
   const el = document.activeElement;
-  const scope = el && el !== document.body && el.closest('#shop, #stage-editor, #stage-tools, #room-sheet');
+  const scope = el && el !== document.body && el.closest('#shop, #stage-editor, #stage-tools');
   const keys = scope && FOCUS_KEYS.filter((k) => el.dataset[k] !== undefined);
   const inList = Boolean(el?.closest?.('#shop-list'));
   fn();
@@ -236,6 +236,19 @@ const MOUNT_INFO = () => popText(...MOUNT_CARDS.map((c) => `<b>${esc(c.name)}</b
 // on every piece; its length and place change with the keys at an end, so those fields are left out.
 const RUN_KEYS_LINE = 'Use the keys at an end to make it longer, shorter or turn it.';
 // A Soar floor lamp picked: its base and height, as pictures and two sizes.
+// A floor lamp's base photos or its two heights, for the bar's Base and Height panels.
+function standPicks(t, kind) {
+  const s = soarByModel(t.stand.model);
+  if (kind === 'height') return `<div class="chips" role="group" aria-label="Height">${SOAR_HEIGHTS.map((h) => {
+    const m = soarOf(s.base, h), on = h === s.heightMm;
+    return `<button type="button" class="chip" data-track="${t.id}" data-stand-height="${m.model}" aria-pressed="${on}">${(h / 1000).toFixed(2)} m</button>`;
+  }).join('')}</div>`;
+  return `<div class="pick-cards" role="group" aria-label="Base">${Object.entries(SOAR_BASES).map(([k, b]) => {
+    const m = soarOf(k, s.heightMm), on = k === s.base;
+    return `<button type="button" class="pick-card${on ? ' is-chosen' : ''}" data-track="${t.id}" data-stand-base="${m.model}" aria-pressed="${on}" title="${esc(b.line)}">${on ? `<span class="result-marker">${icon('check')}</span>` : ''}<img class="drawing" src="assets/m7/soar/soar-${k}.webp" alt=""><span class="pick-name">${esc(b.name)}</span></button>`;
+  }).join('')}</div>`;
+}
+
 function standEditor(t) {
   const L = app.state, s = soarByModel(t.stand.model);
   const issues = check(L).filter((i) => i.where.track === t.id && !i.where.light);
@@ -446,11 +459,7 @@ function renderResults() {
 // The selected light, over the room: its name, codes, and its track.
 function editorHtml() {
   const L = app.state, ref = app.selected;
-  if (ref?.type === 'track') {
-    const t = L.tracks.find((x) => x.id === ref.id);
-    return t ? trackEditor(t) : '';
-  }
-  if (ref?.type === 'light') return ''; // everything for a light is on the bar (toolsHtml)
+  if (ref?.type === 'track' || ref?.type === 'light') return ''; // everything is on the bar (toolsHtml) // everything for a light is on the bar (toolsHtml)
   if (ref?.type === 'light-window') {
     const l = L.lights.find((x) => x.id === ref.id);
     const found = l && variantByCode(l.code);
@@ -532,6 +541,12 @@ const TOOL_ICON = {
   up: '<path d="M8 21V7h12"/><path d="M16 3l4 4-4 4"/>',
   back: '<path d="M4 5v14"/><path d="M20 12H8"/><path d="M12 8l-4 4 4 4"/>',
   size: '<rect x="3" y="10" width="6" height="9"/><rect x="12" y="5" width="9" height="14"/>',
+  fitting: '<path d="M3 5h18"/><path d="M8 5v4h8V5"/><path d="M10 9v3h4V9"/><path d="M9 12h6l-1 5h-4z"/>',
+  length: '<path d="M3 12h18"/><path d="M7 8l-4 4 4 4M17 8l4 4-4 4"/>',
+  curve: '<path d="M5 20v-6a8 8 0 0 1 8-8h6"/>',
+  base: '<path d="M12 3v14"/><path d="M5 20h14"/><path d="M8 17h8l1 3H7z"/>',
+  height: '<path d="M12 3v18"/><path d="M8 7l4-4 4 4M8 17l4 4 4-4"/>',
+  even: '<path d="M4 5v14M20 5v14"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/>',
   aim: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
   'curve-left': '<path d="M17 21v-5a9 9 0 0 0-9-9H5"/><path d="M8 3 4 7l4 4"/>',
   'curve-right': '<path d="M7 21v-5a9 9 0 0 1 9-9h3"/><path d="M16 3l4 4-4 4"/>',
@@ -550,9 +565,30 @@ function toolsHtml() {
     if (!t) return '';
     const sw = trackFinishes(t.type).map(({ code: c, name: n }) => `<button type="button" class="swatch" data-finish="${c}" data-track="${t.id}" aria-pressed="${t.finish === c}" title="${n}" aria-label="${n}" style="background:${C.swatch(c)}"></button>`).join('');
     const keys = ref.end ? growOptions(L, t.id, ref.end, { curve: app.curve }).map(growKey).join('') : '';
-    // A run turns and grows with the keys at its ends: no Turn or Copy for it.
-    const lone = T.isRun(L, t.id) ? '' : isStand(t) ? tool('copy', 'Copy') : `${tool('turn', 'Turn')}${tool('copy', 'Copy')}`;
-    return { label: T.runName(L, t.id), keys, html: `${lone}${tool('colour', 'Colour', ` aria-expanded="${app.panel === 'colour'}"`)}${tool('remove', 'Remove')}`, sw };
+    // No window for a track either: fitting, length, curve (base and height for a floor lamp) open
+    // from the bar; its warnings show under the name.
+    const open = (k) => ` aria-expanded="${app.panel === k}"`;
+    const run = T.isRun(L, t.id), stand = isStand(t);
+    const ids = T.runOf(L, t.id);
+    const warn = check(L).filter((i) => ids.includes(i.where.track) && !i.where.light);
+    const many = L.lights.filter((l) => l.track === t.id).length > 1;
+    const curve = ref.end && CURVE_TYPES.includes(t.type);
+    const sizeKey = stand ? '' : run ? (t.type === 'M7H' ? tool('length', 'Drop', open('length')) : '') : tool('length', 'Length', open('length'));
+    const html = stand
+      ? `${tool('base', 'Base', open('base'))}${tool('height', 'Height', open('height'))}${many ? tool('even', 'Space evenly') : ''}${tool('copy', 'Copy')}`
+      : `${tool('fitting', 'Fitting', open('fitting'))}${sizeKey}${curve ? tool('curve', 'Curve', open('curve')) : ''}${many ? tool('even', 'Space evenly') : ''}${run ? '' : `${tool('turn', 'Turn')}${tool('copy', 'Copy')}`}`;
+    const s = stand && soarByModel(t.stand.model);
+    const title = stand ? `${trackNo(L, t.id)} · Soar ${s.model} · ${(s.heightMm / 1000).toFixed(2)} m`
+      : `${trackNo(L, t.id)} · ${T.runName(L, t.id)}`;
+    const p = app.panel;
+    const panel = p === 'fitting' && !stand ? `<div class="tool-panel">${mountCards(t.type, `data-track="${t.id}" data-mount`, 'Fitting', 'edit-mount', (type) => T.runMountWhyNot(L, t.id, type))}</div>`
+      : p === 'length' && !stand ? `<div class="tool-panel form-panel">${run ? dropField(t) : pieceFields(L, t)}</div>`
+      : p === 'curve' && curve ? `<div class="tool-panel">${curveCards()}</div>`
+      : p === 'base' && stand ? `<div class="tool-panel">${standPicks(t, 'base')}</div>`
+      : p === 'height' && stand ? `<div class="tool-panel aim-panel">${standPicks(t, 'height')}</div>`
+      : p === 'colour' ? `<div class="tool-swatches" role="group" aria-label="Colour">${sw}</div>` : '';
+    const notes = warn.length ? `<div class="tools-warnings">${warn.map((i) => `<p class="warning ${i.severity}">${esc(i.message)}</p>`).join('')}</div>` : '';
+    return { label: T.runName(L, t.id), title, keys, html: `${html}${tool('colour', 'Colour', open('colour'))}${tool('remove', 'Remove')}`, sw, panel: notes + panel };
   }
   if (ref?.type === 'light') {
     const l = L.lights.find((x) => x.id === ref.id);
@@ -651,7 +687,8 @@ function renderHint() {
 function onTool(name) {
   const ref = app.selected;
   if (!ref) return undefined;
-  if (['colour', 'size', 'aim'].includes(name)) { app.panel = app.panel === name ? null : name; return keepFocus(renderTools); }
+  if (['colour', 'size', 'aim', 'fitting', 'length', 'curve', 'base', 'height'].includes(name)) { app.panel = app.panel === name ? null : name; return keepFocus(renderTools); }
+  if (name === 'even' && ref.type === 'track') return commit(T.spaceEvenly(app.state, ref.id));
   if (name === 'remove') return removeSelected();
   if (name === 'copy') {
     if (ref.type === 'light' && app.state.lights.length >= MAX_LIGHTS) return toast(`Up to ${MAX_LIGHTS} lights here.`);
@@ -865,15 +902,17 @@ function renderBars() {
   }
   $('#pane-add').hidden = app.tab !== 'add';
   $('#pane-list').hidden = app.tab !== 'list';
-  $('#room-sheet').hidden = !app.roomOpen;
-  $('#edit-room').setAttribute('aria-expanded', String(app.roomOpen));
+  $('#pane-room').hidden = app.tab !== 'room';
+  $('#edit-room').setAttribute('aria-pressed', String(app.tab === 'room' && !app.itemOpen));
   $('#view-3d').setAttribute('aria-pressed', String(app.viewMode === 'room'));
   $('#view-top').setAttribute('aria-pressed', String(app.viewMode === 'top'));
   $('#view-move').setAttribute('aria-pressed', String(Boolean(app.moveMode)));
 }
 
 function setTab(tab, { focus = false } = {}) {
-  app.tab = tab === 'list' ? 'list' : 'add';
+  app.tab = ['list', 'room'].includes(tab) ? tab : 'add';
+  if (tab !== 'room') app.roomAsk = null;
+  if (app.itemOpen) { app.itemOpen = false; renderItem(); } // a tab tapped from Item options: back to the tabs
   renderBars();
   if (focus) $(`#tab-${app.tab}`).focus();
 }
@@ -897,11 +936,10 @@ async function shareLink() {
   }
 }
 
+// Edit room (view bar): the Room tab, in view (on a phone the panel is under the picture).
 function setRoomOpen(open) {
-  app.roomOpen = open;
-  renderBars();
-  if (open) ($('#room-grid [aria-pressed="true"]') || $('#room-close')).focus();
-  else $('#edit-room').focus();
+  setTab(open ? 'room' : 'add');
+  if (open) { $('#tab-room').scrollIntoView({ block: 'nearest' }); ($('#room-grid [aria-pressed="true"]') || $('#tab-room')).focus({ preventScroll: true }); }
 }
 
 function setViewMode(mode) {
@@ -1109,13 +1147,27 @@ function toast(text, { see = true, link = '' } = {}) {
 
 // ---- Events ----------------------------------------------------------------------------------------
 
-function pickRoom(key) {
+// Another sample room: with nothing in the room it just changes; else it asks first, keep what is
+// placed (fitted to the new size) or start the new room empty.
+function pickRoom(key, how = null) {
   if (key === app.state.room.key) return;
+  const L0 = app.state;
+  if (!how && (L0.tracks.length || L0.lights.length)) { app.roomAsk = key; return renderRoomAsk(); }
+  app.roomAsk = null; renderRoomAsk();
+  if (how === 'new') { app.selected = null; commit(T.roomLayout(key), [], { hint: { text: `New ${ROOMS[key].label.toLowerCase()}. Add a track to start.` } }); app.view3d?.resetView(); return; }
   const next = T.pickRoom(app.state, key);
   const fitted = T.fittedNotice(app.state, next);
   commit(next, [], { hint: fitted ? { text: fitted } : null });
   if (fitted) toast(fitted, { see: false });
   app.view3d?.resetView();
+}
+
+function renderRoomAsk() {
+  const key = app.roomAsk, box = $('#room-ask');
+  if (!box) return;
+  box.innerHTML = key ? `<div class="room-ask" role="group" aria-label="Change the room"><p><b>${esc(`Change to ${ROOMS[key].label.toLowerCase()}?`)}</b><br>Keep your tracks and lights, or start this room new.</p>
+    <div class="room-ask-keys"><button type="button" class="primary" data-room-go="${key}" data-how="keep">Keep them</button><button type="button" data-room-go="${key}" data-how="new">Start new</button><button type="button" class="text-link" data-room-go="">Cancel</button></div></div>` : '';
+  if (key) { box.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); box.querySelector('button')?.focus({ preventScroll: true }); }
 }
 
 function onClick(e) {
@@ -1127,6 +1179,7 @@ function onClick(e) {
   if (d.curve) { app.curve = d.curve; return render(); }
   if (d.lightFinish && d.light) { app.panel = null; return commit(T.setLightFinish(app.state, d.light, d.lightFinish)); }
   if (d.room) return pickRoom(d.room);
+  if (d.roomGo !== undefined) { if (!d.roomGo) { app.roomAsk = null; return renderRoomAsk(); } return pickRoom(d.roomGo, d.how); }
   if (d.roomStep) {
     const k = d.roomStep, cur = app.state.room[k] / 1000;
     return setSize(k, Math.round((cur + Number(d.delta) * ROOM_STEP[k]) * 100) / 100);
@@ -1368,7 +1421,7 @@ function init() {
   $('#stage-tools').addEventListener('click', (e) => {
     if (e.detail !== 0 && !app.downInTools) { e.stopPropagation(); e.preventDefault(); }
   }, true);
-  for (const el of [$('#shop'), $('#stage-editor'), $('#stage-tools'), $('#room-sheet')]) {
+  for (const el of [$('#shop'), $('#stage-editor'), $('#stage-tools')]) {
     el.addEventListener('click', onClick);
     el.addEventListener('change', onChange);
     el.addEventListener('input', onInput);
@@ -1384,8 +1437,7 @@ function init() {
   });
   $('#zoom-in').addEventListener('click', () => app.view3d?.zoomBy(0.8));
   $('#zoom-out').addEventListener('click', () => app.view3d?.zoomBy(1.25));
-  $('#edit-room').addEventListener('click', () => setRoomOpen(!app.roomOpen));
-  $('#room-close').addEventListener('click', () => setRoomOpen(false));
+  $('#edit-room').addEventListener('click', () => setRoomOpen(!(app.tab === 'room' && !app.itemOpen)));
   $('#undo').addEventListener('click', undo);
   $('#share').addEventListener('click', shareLink);
   $('#toast-close').addEventListener('click', () => { $('#toast').hidden = true; $('#share').focus(); });
@@ -1410,7 +1462,6 @@ function init() {
     const typing = e.target.closest('input, textarea, select');
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); undo(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && app.selected && !typing) { e.preventDefault(); removeSelected(); }
-    if (e.key === 'Escape' && app.roomOpen && !document.querySelector('.pop:not([hidden])')) { setRoomOpen(false); return; }
     if (e.key === 'Escape' && app.selected) select(null);
   });
 

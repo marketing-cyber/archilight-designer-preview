@@ -6,6 +6,7 @@ import { TRACKS, variantByCode } from './catalog.js';
 import { CLEAR_WALL_MM, HEAD_HEIGHT_MM, MIN_DROP_MM } from './constants.js';
 import { curveByKey } from './curves.js';
 import { isStand, fitsStand, standPlace, soarByModel } from './soar.js';
+import { furnitureFor } from '../furniture.js';
 
 export const SURFACES = ['ceiling', 'wall-n', 'wall-e', 'wall-s', 'wall-w'];
 export const MIN_TRACK_MM = 300;         // M7 track is cut on site: 0.1 m steps, shortest 0.3 m
@@ -76,9 +77,45 @@ function placeAlong(size, lengthMm) {
   return clamp(centred, CLEAR_WALL_MM, size - CLEAR_WALL_MM - lengthMm);
 }
 
-export function addTrack(L, { surface = 'ceiling', type = 'M7A', lengthMm = 2000, finish = 'F04' } = {}) {
+// Where a lighting designer would run a ceiling track in each sample room, in order: over what it
+// lights (island, table, bar), past the foot of a bed (no glare lying down), or off the feature wall
+// by the 30° rule (about 0.65 m on a 2.6 m ceiling) to light art, a bed head or shelves. Lines along the room's length: { x: centre, v: from the back wall } in mm.
+export function trackLines(L) {
+  const r = L.room, key = r.key;
+  const f = furnitureFor(key, { length: r.length / 1000, width: r.width / 1000 });
+  const one = (k) => f.find((p) => p.kind === k);
+  const at = (p, y) => p && { x: Math.round(p.x * 1000), v: Math.round(y * 1000) };
+  // A row of desks, plinths or tables: one line over each row, centred in the room.
+  const rows = (k) => [...new Set(f.filter((p) => p.kind === k).map((p) => p.y))].map((y) => ({ x: Math.round(r.length / 2), v: Math.round(y * 1000) }));
+  const mid = { x: Math.round(r.length / 2), v: Math.round(r.width / 2) };
+  const sofa = one('sofa'), bed = one('bed'), island = one('island'), table = one('dining-table'), bar = one('bar');
+  const lines = {
+    // Just in front of the sofa: light on the seats and the coffee table, spots turn to the art.
+    living: [at(sofa, sofa && sofa.y + sofa.d / 2 + 0.3), at(sofa, 0.65)],
+    kitchen: [at(island, island?.y), at(one('counter'), 0.9)],
+    dining: [at(table, table?.y), at(one('sideboard'), 0.65)],
+    bedroom: [at(bed, bed && bed.y + bed.d / 2 + 0.2), at(bed, 0.65)],
+    office: rows('desk'),
+    retail: [at(one('shelving'), 1.2), ...rows('display')],
+    hospitality: [at(bar, 0.9), ...rows('cafe-table')],
+  }[key] ?? [];
+  return [...lines.filter(Boolean), mid];
+}
+
+export function addTrack(L, { surface = 'ceiling', type = 'M7A', lengthMm = 2000, finish = 'F04', designer = false } = {}) {
   const size = surfaceSize(L, surface);
   const len = roundLength(lengthMm);
+  // On the ceiling: the first designer's line (trackLines) not already taken by a track along it.
+  if (designer && surface === 'ceiling' && len + 2 * CLEAR_WALL_MM <= size.u) {
+    const free = trackLines(L).find((a) => a.v >= CLEAR_WALL_MM && a.v <= size.v - CLEAR_WALL_MM
+      && !L.tracks.some((t) => t.surface === 'ceiling' && t.axis === 'u' && Math.abs(t.v - a.v) < 400));
+    if (free) {
+      const id = nextId(L.tracks, 't');
+      const u = clamp(Math.round((free.x - len / 2) / 50) * 50, CLEAR_WALL_MM, size.u - CLEAR_WALL_MM - len);
+      const track = { id, surface, type, finish, u, v: Math.round(free.v / 50) * 50, axis: 'u', lengthMm: len, dropMm: type === 'M7H' ? DEFAULT_DROP_MM : 0, links: [] };
+      return { layout: { ...L, tracks: [...L.tracks, track] }, id };
+    }
+  }
   const axis = surface === 'ceiling' && size.v > size.u ? 'v' : 'u';
   const across = axis === 'u' ? 'v' : 'u';
   const pos = { [axis]: placeAlong(size[axis], len) };

@@ -15,34 +15,39 @@ export const PALETTE = { ...BASE };
 // Each room has its own interior style: floor, wall colours (with an accent on the back wall),
 // furniture colours and the backdrop behind the cut-away. `useStyle(room)` before building.
 export const STYLES = {
-  living: { name: 'Warm Japandi', floor: { type: 'planks', color: '#b48c63', plank: 0.18 }, accent: '#cdbba2', backdrop: ['#3a342e', '#141210'] },
+  // Modern, as real homes and fit-outs look now: warm-white walls, pale oak and stone floors,
+  // black and brushed-metal details, one quiet feature wall at most.
+  living: {
+    name: 'Modern warm minimal', floor: { type: 'planks', color: '#c9a77f', plank: 0.2 }, accent: '#dcd6cc', backdrop: ['#3a3836', '#141312'],
+    palette: { plaster: '#f1eee8', skirting: '#f1eee8', walnut: '#3d3631', boucle: '#e6e1d8', clay: '#b59a7a', olive: '#7f8270' },
+  },
   kitchen: {
-    name: 'Modern monochrome', floor: { type: 'tiles', color: '#bdbab4', grout: '#a19e98', size: 0.6 }, backdrop: ['#2d3236', '#111416'],
-    palette: { plaster: '#f2f1ee', skirting: '#f2f1ee', oak: '#c9b59b', walnut: '#3b3734', travertine: '#ebe8e3', greige: '#2f2d2b', stone: '#d9d6d0' },
+    name: 'Modern monochrome', floor: { type: 'planks', color: '#cbb08c', plank: 0.2 }, backdrop: ['#2d3236', '#111416'],
+    palette: { plaster: '#f3f2ef', skirting: '#f3f2ef', oak: '#2b2a29', walnut: '#2b2a29', travertine: '#ecebe7', greige: '#e9e7e2', stone: '#d9d6d0' },
   },
   bedroom: {
-    name: 'Sage calm', floor: { type: 'herringbone', color: '#c39d74' }, accent: '#a7b198', backdrop: ['#2e3530', '#121513'],
-    palette: { plaster: '#ebe8de', boucle: '#e9e2d5', clay: '#c4a484', olive: '#8d9a7c', stone: '#d9cfbf' },
+    name: 'Soft sage', floor: { type: 'planks', color: '#c6a47c', plank: 0.2 }, accent: '#c3c8b8', backdrop: ['#2e3530', '#121513'],
+    palette: { plaster: '#efede6', skirting: '#efede6', boucle: '#ece7dd', clay: '#c4a484', olive: '#8d9a7c', stone: '#d9cfbf', walnut: '#5a4536' },
   },
   dining: {
-    name: 'Dark and moody', floor: { type: 'herringbone', color: '#734b31' }, accent: '#3e4a3b', backdrop: ['#2b2620', '#0f0d0b'],
-    palette: { plaster: '#d8cfc1', skirting: '#d8cfc1', walnut: '#4a2f21', oak: '#8a6142', olive: '#6b7657', boucle: '#cbbfae', clay: '#a8774f' },
+    name: 'Warm contemporary', floor: { type: 'herringbone', color: '#b98e66' }, accent: '#8e8a84', backdrop: ['#2b2620', '#0f0d0b'],
+    palette: { plaster: '#eeebe5', skirting: '#eeebe5', walnut: '#3a2c22', oak: '#a97f58', olive: '#6b7657', boucle: '#e2dbcf', clay: '#a8774f' },
   },
   office: {
-    name: 'Bright Scandi', floor: { type: 'planks', color: '#d4bf9f', plank: 0.22 }, accent: '#a3b3c0', backdrop: ['#2b3238', '#111417'],
-    palette: { plaster: '#f4f3f0', skirting: '#f4f3f0', oak: '#d8c4a5', olive: '#7d8c99' },
+    name: 'Bright workplace', floor: { type: 'carpet', color: '#8d8c89' }, accent: '#e3e3e0', backdrop: ['#2b3238', '#111417'],
+    palette: { plaster: '#f4f4f2', skirting: '#f4f4f2', oak: '#d8c4a5', olive: '#5d6166' },
   },
   retail: {
-    name: 'Gallery concrete', floor: { type: 'concrete', color: '#aaa7a1' }, accent: '#d9cdbd', backdrop: ['#2f2f2e', '#121212'],
-    palette: { plaster: '#f1efeb', skirting: '#d9d6d1', travertine: '#f0ede8' },
+    name: 'Gallery concrete', floor: { type: 'concrete', color: '#b3b0aa' }, accent: '#e8e4de', backdrop: ['#2f2f2e', '#121212'],
+    palette: { plaster: '#f3f2ef', skirting: '#d9d6d1', travertine: '#f0ede8', oak: '#c9ab84' },
   },
   hospitality: {
-    name: 'Terracotta café', floor: { type: 'tiles', color: '#b46a4b', grout: '#d9c8b5', size: 0.3 }, accent: '#c48d66', backdrop: ['#36291f', '#140f0b'],
-    palette: { plaster: '#efe4d3', skirting: '#e3d5c1', oak: '#c49a6c', olive: '#7f7a55' },
+    name: 'Modern café', floor: { type: 'concrete', color: '#a9a49c' }, accent: '#33403a', backdrop: ['#36291f', '#140f0b'],
+    palette: { plaster: '#efebe4', skirting: '#e3ddd3', oak: '#b88d62', walnut: '#3b2f26', olive: '#6f7a63' },
   },
   corridor: {
-    name: 'Hotel navy', floor: { type: 'carpet', color: '#4a5263' }, accent: '#c3cad3', backdrop: ['#262b33', '#0e1013'],
-    palette: { plaster: '#ece6db', walnut: '#5b3d2a' },
+    name: 'Hotel stone', floor: { type: 'tiles', color: '#d3cdc3', grout: '#c4bdb2', size: 0.6 }, accent: '#d8d2c8', backdrop: ['#262b33', '#0e1013'],
+    palette: { plaster: '#f0ede7', walnut: '#4a3a2e' },
   },
 };
 let style = STYLES.living;
@@ -606,12 +611,11 @@ export function furnitureModel(f, size, seed = 1) {
       g.add(cabinet(f, size, M.paint(PALETTE.greige), M.travertine(), { legs: false }));
       // splashback and a floating oak shelf on the wall behind
       g.add(box(f.w, 0.55, 0.02, M.travertine(), 0, f.h + 0.275, -f.d / 2 + 0.01));
-      g.add(rbox(Math.min(1.6, f.w * 0.5), 0.04, 0.24, 0.01, M.oak(), f.w * 0.18, f.h + 0.85, -f.d / 2 + 0.12));
-      for (let i = 0; i < 3; i++) {
-        const j = vase(0.16 + i * 0.04, ['#e2d9c8', '#b9a58a', '#8c8a76'][i]);
-        j.position.set(f.w * 0.18 - 0.3 + i * 0.25, f.h + 0.87, -f.d / 2 + 0.12);
-        g.add(j);
-      }
+      // Wall cabinets either side of a slim rangehood, handle-less, as a modern kitchen.
+      const side = Math.max(0, (f.w - 0.9) / 2 - 0.02), top = f.h + 0.6, ch = 0.7, cd = 0.34;
+      for (const sx of [-1, 1]) if (side > 0.3) g.add(rbox(side, ch, cd, 0.01, M.paint(PALETTE.greige), sx * (0.45 + side / 2 + 0.02), top + ch / 2, -f.d / 2 + cd / 2));
+      g.add(rbox(0.9, 0.12, 0.5, 0.01, M.paint('#2b2a29'), 0, top + 0.06, -f.d / 2 + 0.25));
+      g.add(box(0.3, ch - 0.12, 0.25, M.paint('#2b2a29'), 0, top + 0.12 + (ch - 0.12) / 2, -f.d / 2 + 0.125));
       break;
     }
     case 'island': g.add(cabinet(f, size, M.oak(), M.travertine(), { legs: false, fluted: true })); break;

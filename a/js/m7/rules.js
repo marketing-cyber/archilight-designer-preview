@@ -5,6 +5,16 @@ import { fitsStand } from './soar.js';
 import { metres as plainMetres, surfaceSize, lightSpan, pointOf, runs, linkedEnds, trackUnderside, lightHeightMm } from './layout.js';
 import { CLEAR_WALL_MM, CLEAR_OPENING_MM, HEAD_HEIGHT_MM, FEED_MAX_W } from './constants.js';
 import { CURVE_TYPES, curveAt, endUV } from './curves.js';
+import { furnitureFor } from '../furniture.js';
+
+// Tables, islands, benches and bars of the sample room: a pendant over one may hang low.
+const TOPS = ['dining-table', 'island', 'counter', 'bar', 'cafe-table', 'desk', 'display', 'coffee-table', 'side-table'];
+function overTop(L, t, l) {
+  const a = pointOf(L, t, 'start'), b = pointOf(L, t, 'end'), k = l.offsetMm / Math.max(1, t.lengthMm);
+  const x = (a.x + (b.x - a.x) * k) / 1000, y = (a.y + (b.y - a.y) * k) / 1000;
+  return furnitureFor(L.room.key, { length: L.room.length / 1000, width: L.room.width / 1000 })
+    .some((p) => TOPS.includes(p.kind) && Math.abs(x - p.x) <= p.w / 2 + 0.1 && Math.abs(y - p.y) <= p.d / 2 + 0.1);
+}
 
 export {
   CLEAR_WALL_MM, CLEAR_OPENING_MM, HEAD_HEIGHT_MM, FEED_MAX_W, SUPPLY_HEADROOM, SUPPLY_SIZES_W, FITTING_FACTOR,
@@ -31,7 +41,7 @@ export const MESSAGES = {
   'wall-suspended': () => 'Hanging track goes on the ceiling only.',
   'head-height': () => `The hanging track is lower than ${metres(HEAD_HEIGHT_MM)}. Shorten the drop.`,
   'pendant-height': pendant => (pendant
-    ? `This pendant hangs lower than ${metres(HEAD_HEIGHT_MM)}.`
+    ? `This pendant hangs lower than ${metres(HEAD_HEIGHT_MM)}: right over a table or bench, not where people walk.`
     : `This light hangs lower than ${metres(HEAD_HEIGHT_MM)}.`),
   compat: type => `This light does not fit ${PLAIN_TYPE[type] ?? type} track.`,
   overlap: () => 'These two lights overlap. Move one along the track or remove it.',
@@ -107,8 +117,10 @@ function checkLights(L, t, out) {
     total += found.variant.lengthMm;
     if (t.type === 'M7O' ? !fitsStand(found.family) : !found.family.compat.includes(t.type)) out.push(issue('compat', 'problem', where, MESSAGES.compat(t.type)));
     if (span.start < 0 || span.end > t.lengthMm) out.push(issue('past-end', 'problem', where, MESSAGES['past-end']()));
-    if (t.surface === 'ceiling' && trackUnderside(L, t) - lightHeightMm(l, found) < HEAD_HEIGHT_MM) {
-      out.push(issue('pendant-height', 'problem', where, MESSAGES['pendant-height'](found.family.type === 'pendant')));
+    const pendant = found.family.type === 'pendant';
+    if (t.surface === 'ceiling' && trackUnderside(L, t) - lightHeightMm(l, found) < HEAD_HEIGHT_MM && !(pendant && t.surface === 'ceiling' && overTop(L, t, l))) {
+      // A pendant may hang low on purpose (over a table or bench): advice. Any other light: a problem.
+      out.push(issue('pendant-height', found.family.type === 'pendant' ? 'advice' : 'problem', where, MESSAGES['pendant-height'](found.family.type === 'pendant')));
     }
   }
   for (let i = 0; i < onTrack.length; i++) {
