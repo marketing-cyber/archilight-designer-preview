@@ -33,7 +33,7 @@ const app = {
   copyMsg: '', copyOk: false, copyText: '', formBlocked: false,
   hint: null, live: null, colours: false, card: null, suppressClick: false, closeHinted: false,
   // The panel: Add or List tab; the Add tab's category (null: Tracks while the room has none, else Spot).
-  tab: 'add', cat: null, roomOpen: false, viewMode: 'room', resultsKey: '',
+  tab: 'add', cat: null, roomOpen: false, viewMode: 'room', sideFace: 'n', sideOpen: false, resultsKey: '',
   // Which curve the Curve keys add (js/m7/curves.js); chosen on the track card while an end is picked.
   curve: DEFAULT_CURVE,
 };
@@ -732,21 +732,20 @@ function card(L = app.state) {
   return cards.get(L);
 }
 
-const BAND_WORD = { dim: 'Too dim', ok: 'Just right', bright: 'Too bright' };
 
-// The light level: a small chip on the room picture (top left), one word and a little Too dim /
-// Just right / Too bright bar. Tap it for the numbers and the reasons. Hidden in an empty room.
+// The light level as a tip on the room picture (top left): a plain sentence (a bit dark / about
+// right / brighter than needed) and "Rough guide only". Tap it for the numbers and what to do.
+const BAND_TIP = { dim: 'The room looks a bit dark', ok: 'Light looks about right', bright: 'Brighter than it needs' };
 function lightChipHtml() {
   const c = card();
   if (!c) return '';
-  const word = BAND_WORD[c.band] || 'Light level';
-  const lit = app.state.lights.length;
+  const tip = BAND_TIP[c.band] || 'Light level';
   const details = popText(
-    `<b>${esc(c.headline)}</b>${lit ? ` · ${esc(c.evenness)}` : ''}`,
-    `${esc(c.numbers)} (estimate)`,
-    c.advice ? esc(c.advice) : '');
-  const bar = c.marker == null ? '' : `<span class="chip-scale" aria-hidden="true"><i style="left:${c.marker.toFixed(1)}%"></i></span>`;
-  return `<span class="pop-wrap light-chip-wrap"><button type="button" class="light-chip light-band-${c.band || 'none'}" data-pop="light-level" aria-expanded="false" aria-controls="pop-light-level" aria-label="${esc(`Light level: ${c.headline}. More about it`)}" title="Light level">${icon('sun')}<span class="chip-word">${esc(word)}</span>${bar}</button><span class="pop" id="pop-light-level" role="dialog" aria-label="About the light level" tabindex="-1" hidden>${details}</span></span>`;
+    `<b>${esc(tip)}</b>`,
+    `About ${esc(c.numbers)}.`,
+    c.advice ? esc(c.advice) : '',
+    '<small class="pop-note">A rough estimate to guide you, not a lighting calculation. Real light depends on the room, its surfaces and where the lights point.</small>');
+  return `<span class="pop-wrap light-chip-wrap"><button type="button" class="light-chip light-band-${c.band || 'none'}" data-pop="light-level" aria-expanded="false" aria-controls="pop-light-level" aria-label="${esc(`${tip}. Rough guide only. More about it`)}">${icon(c.band === 'ok' ? 'check' : 'sun')}<span class="chip-text"><span class="chip-word">${esc(tip)}</span><small>Rough guide only</small></span></button><span class="pop" id="pop-light-level" role="dialog" aria-label="About the light level" tabindex="-1" hidden>${details}</span></span>`;
 }
 
 function renderLightChip() {
@@ -914,6 +913,8 @@ function renderBars() {
   $('#pane-room').hidden = app.tab !== 'room';
   $('#view-3d').setAttribute('aria-pressed', String(app.viewMode === 'room'));
   $('#view-top').setAttribute('aria-pressed', String(app.viewMode === 'top'));
+  $('#view-side').setAttribute('aria-pressed', String(app.viewMode === 'side'));
+  $('#view-side').setAttribute('aria-expanded', String(Boolean(app.sideOpen)));
   $('#view-move').setAttribute('aria-pressed', String(Boolean(app.moveMode)));
 }
 
@@ -944,10 +945,31 @@ async function shareLink() {
   }
 }
 
-function setViewMode(mode) {
+function setViewMode(mode, face = app.sideFace) {
   app.viewMode = mode;
+  app.sideFace = face;
+  if (mode !== 'side') app.sideOpen = false;
   renderBars();
-  app.view3d?.setMode(mode);
+  renderSideMenu();
+  app.view3d?.setMode(mode, { face });
+}
+
+// Side views (like IKEA's): standing in the room, eye height, facing one wall. The menu shows a
+// small picture of each of the four, made when it opens; the view bar button opens and closes it.
+const SIDE_WORDS = { n: 'Front', e: 'Right', s: 'Back', w: 'Left' };
+function renderSideMenu() {
+  const box = $('#side-menu');
+  box.hidden = !app.sideOpen;
+  if (!app.sideOpen) return;
+  const pics = app.sideThumbs || [];
+  box.innerHTML = Object.keys(SIDE_WORDS).map((f, i) => `<button type="button" class="side-thumb" data-side="${f}" aria-pressed="${app.viewMode === 'side' && app.sideFace === f}" aria-label="${SIDE_WORDS[f]} side view">${pics[i] ? `<img src="${pics[i]}" alt="">` : ''}<span>${SIDE_WORDS[f]}</span></button>`).join('');
+}
+
+function toggleSideMenu() {
+  app.sideOpen = !app.sideOpen;
+  if (app.sideOpen) app.sideThumbs = app.view3d?.sideThumbs() || [];
+  if (app.sideOpen && app.viewMode !== 'side') setViewMode('side', app.sideFace);
+  else { renderBars(); renderSideMenu(); }
 }
 
 
@@ -1033,7 +1055,7 @@ async function ensure3d() {
     if (!app.hint && !app.live) { app.hint = { text: MOVE_HINT() }; renderHint(); }
   } catch {
     app.view3dFailed = true;
-    for (const id of ['reset-view', 'view-3d', 'view-top', 'view-move', 'zoom-in', 'zoom-out']) $(`#${id}`).disabled = true;
+    for (const id of ['reset-view', 'view-3d', 'view-top', 'view-side', 'view-move', 'zoom-in', 'zoom-out']) $(`#${id}`).disabled = true;
     $('#view3d').innerHTML = '<p class="notice">This browser couldn’t start the 3D view (it needs WebGL). You can still plan with the lists.</p>';
   }
 }
@@ -1431,6 +1453,11 @@ function init() {
   $('#reset-view').addEventListener('click', () => app.view3d?.resetView({ ease: true }));
   $('#view-3d').addEventListener('click', () => setViewMode('room'));
   $('#view-top').addEventListener('click', () => setViewMode('top'));
+  $('#view-side').addEventListener('click', toggleSideMenu);
+  $('#side-menu').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-side]');
+    if (b) setViewMode('side', b.dataset.side);
+  });
   $('#view-move').addEventListener('click', () => {
     app.moveMode = !app.moveMode;
     app.view3d?.setMoveMode(app.moveMode);
@@ -1462,6 +1489,7 @@ function init() {
     const typing = e.target.closest('input, textarea, select');
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !typing) { e.preventDefault(); undo(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && app.selected && !typing) { e.preventDefault(); removeSelected(); }
+    if (e.key === 'Escape' && app.sideOpen && !app.selected) { app.sideOpen = false; renderBars(); renderSideMenu(); }
     if (e.key === 'Escape' && app.selected) select(null);
   });
 

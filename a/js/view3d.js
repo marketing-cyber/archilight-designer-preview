@@ -53,7 +53,7 @@ const same = (a, ref) => a.type === ref.type && a.id === ref.id && (ref.end === 
 const GHOST_OK = 0xb08d57;  // where a dragged thing will land (gold, the selection colour)
 const GHOST_BAD = 0xc8352b; // it cannot go there
 const CEILING = '#f2f1ed';  // matt white paint
-const CEILING_FILL = 2.4;  // light reaching the ceiling from the lit room below (uplight bounce), × target lux;
+const CEILING_FILL = 0.6;  // light reaching the ceiling from the lit room below (uplight bounce), × target lux;
                            // shown as the ceiling's own glow (emissive), so no light shines up onto the
                            // undersides of furniture, cushions and rugs
 const FINISH_ENV = 0.55;   // tracks and light bodies see a soft neutral room, in display units, so their
@@ -69,6 +69,41 @@ const TOWARD = {
 const WALL = {
   n: { rotY: 0 }, s: { rotY: Math.PI }, w: { rotY: Math.PI / 2 }, e: { rotY: -Math.PI / 2 },
 };
+
+// A soft round glow (white at the middle, fading to nothing), for lens halos and light pools.
+// Additive: black adds nothing, so the colour itself fades out.
+let glowTex = null;
+function glowTexture() {
+  if (glowTex) return glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, '#fff'); r.addColorStop(0.18, 'rgb(205,205,205)'); r.addColorStop(0.45, 'rgb(90,90,90)');
+  r.addColorStop(0.75, 'rgb(22,22,22)'); r.addColorStop(1, '#000');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  glowTex = new THREE.CanvasTexture(c);
+  glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
+}
+// The ceiling's light falls off toward the walls and is least in the corners (as bounced light does).
+let ceilTex = null;
+function ceilingShade() {
+  if (ceilTex) return ceilTex;
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 8, 64, 64, 92);
+  r.addColorStop(0, '#fff'); r.addColorStop(0.5, 'rgb(225,225,225)'); r.addColorStop(1, 'rgb(135,135,135)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128);
+  ceilTex = new THREE.CanvasTexture(c);
+  return ceilTex;
+}
+const HALO = 0.55;     // a lit lens's halo, display brightness at its middle
+const HALO_SIZE = 3;  // halo across, × the head's size (at least 6 cm)
+const POOL = 0.22;    // brightest a light pool adds, in display units
+const POOL_GAIN = 0.2; // pool brightness per (illuminance × exposure / π)
+
+// Side views: the walls in the order Front (as the 3D view looks), Right, Back, Left.
+export const SIDE_FACES = ['n', 'e', 's', 'w'];
+const ROOM_FOV = 38, SIDE_FOV = 60;   // a person's wide view when standing in the room
+const SIDE_EYE = 1.5, SIDE_REACH = 0.6, SIDE_TILT = 0.12; // eye height (m); look slightly up
 
 export class View3D {
   constructor(host, handlers = {}) {
@@ -143,7 +178,7 @@ export class View3D {
       this.keepInRoom();
       this.watchMoving();
       // (Not while the picked item's toolbar shows: on a phone they would overlap.)
-      if (++this.frameNo % 15 === 0) this.centreChip.hidden = Boolean(this.tween) || !this.input || Boolean(this.on.toolsShown?.()) || this.roomInView() >= 1 / 3;
+      if (++this.frameNo % 15 === 0) this.centreChip.hidden = Boolean(this.tween) || !this.input || Boolean(this.on.toolsShown?.()) || this.mode === 'side' || this.roomInView() >= 1 / 3;
       this.hideNearWalls();
       this.updateMarkers();
       this.renderer.render(this.scene, this.camera);
@@ -187,7 +222,9 @@ export class View3D {
   resetView({ ease = false } = {}) {
     const { length: L, width: W, height: H } = this.input.room;
     const from = ease && this.pose();
-    if (this.mode === 'top') this.frameTop(L, W, H);
+    this.setFov(this.mode === 'side' ? SIDE_FOV : ROOM_FOV);
+    if (this.mode === 'side') this.frameSide(this.sideFace);
+    else if (this.mode === 'top') this.frameTop(L, W, H);
     else this.frame(L, W, H);
     if (from) this.glide(from, this.pose());
   }
@@ -203,9 +240,73 @@ export class View3D {
     this.renderer.domElement.style.cursor = on ? 'grab' : '';
   }
 
-  setMode(mode, { ease = true } = {}) {
-    this.mode = mode === 'top' ? 'top' : 'room';
-    if (this.input) this.resetView({ ease });
+  setMode(mode, { ease = true, face = 'n' } = {}) {
+    this.mode = ['top', 'side'].includes(mode) ? mode : 'room';
+    this.sideFace = SIDE_FACES.includes(face) ? face : 'n';
+    if (this.input) this.resetView({ ease: ease && this.mode !== 'side' && this.camera.fov === ROOM_FOV });
+  }
+
+  setFov(fov) {
+    if (this.camera.fov === fov) return;
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  // A side view: standing at one wall at eye height, looking straight across at the wall opposite,
+  // a little up so the ceiling and its lights show (like IKEA's side views). Dragging looks around
+  // from where you stand; the wheel and + / - step forward and back.
+  sidePose(face) {
+    const { length: L, width: W } = this.input.room;
+    const back = 0.12, eyeY = SIDE_EYE;
+    const half = face === 'n' || face === 's' ? W / 2 : L / 2;
+    const dir = { n: [0, 0, -1], s: [0, 0, 1], e: [1, 0, 0], w: [-1, 0, 0] }[face];
+    const eye = new THREE.Vector3(-dir[0] * (half - back), eyeY, -dir[2] * (half - back));
+    const target = eye.clone().add(new THREE.Vector3(dir[0] * SIDE_REACH, SIDE_REACH * SIDE_TILT, dir[2] * SIDE_REACH));
+    return { eye, target };
+  }
+
+  frameSide(face) {
+    this.tween = null;
+    const { eye, target } = this.sidePose(face);
+    this.camera.position.copy(eye);
+    this.controls.target.copy(target);
+    this.lastTarget = null;
+    this.controls.maxPolarAngle = Math.PI * 0.9;
+    this.controls.minDistance = SIDE_REACH * 0.5;
+    this.controls.maxDistance = SIDE_REACH * 1.5;
+    this.controls.update();
+    this.userMoved = false;
+  }
+
+  // Small pictures of the four side views (for the Side views menu): rendered now, from the room as
+  // it is, then the view goes back to where it was. Front looks the way the 3D view does.
+  sideThumbs(w = 240, h = 150) {
+    if (!this.input) return [];
+    const keep = { ...this.pose(), fov: this.camera.fov, aspect: this.camera.aspect };
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    const g = out.getContext('2d');
+    const src = this.renderer.domElement;
+    const shots = SIDE_FACES.map((face) => {
+      const p = this.sidePose(face);
+      this.setFov(SIDE_FOV);
+      this.camera.position.copy(p.eye);
+      this.camera.lookAt(p.target);
+      this.camera.updateMatrixWorld();
+      this.hideNearWalls();
+      this.renderer.render(this.scene, this.camera);
+      // The middle of the canvas at the thumbnail's shape.
+      const sa = src.width / src.height, ta = w / h;
+      const sw = sa > ta ? src.height * ta : src.width, sh = sa > ta ? src.height : src.width / ta;
+      g.drawImage(src, (src.width - sw) / 2, (src.height - sh) / 2, sw, sh, 0, 0, w, h);
+      try { return out.toDataURL('image/jpeg', 0.8); } catch { return ''; }
+    });
+    this.setFov(keep.fov);
+    this.camera.position.copy(keep.eye);
+    this.controls.target.copy(keep.target);
+    this.camera.lookAt(keep.target);
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+    return shots;
   }
 
   // Top view: looking straight down, the whole floor plan in view; the ceiling is see-through
@@ -552,7 +653,7 @@ export class View3D {
     this.staticRoot.add(shell.root);
     // The ceiling: faces down only, so the dollhouse view from above looks straight through it.
     const { length: RL, width: RW, height: RH } = inp.room;
-    this.ceilingMat = new THREE.MeshStandardMaterial({ color: CEILING, roughness: 0.95 });
+    this.ceilingMat = new THREE.MeshStandardMaterial({ color: CEILING, roughness: 0.95, emissiveMap: ceilingShade() });
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(RL, RW), this.ceilingMat);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.y = RH;
@@ -953,8 +1054,9 @@ export class View3D {
       this.lightMarkers.push(mk);
       // Ceiling lights shine down (or as aimed); on a wall, down and out into the room.
       const dir = t.surface === 'ceiling' ? ceilAim.clone() : f.Z.clone().negate().add(new THREE.Vector3(0, -1, 0)).normalize();
-      sources.push({ pos, dir, lm, beam: found.variant.beamDeg ?? found.variant.beamRangeDeg?.[0] ?? 110 });
+      sources.push({ pos, dir, lm, beam: found.variant.beamDeg ?? found.variant.beamRangeDeg?.[0] ?? 110, across: headAcrossMm(found) / 1000, face: f.face });
     }
+    if (level > 0) this.glows(sources, color, level);
     // Warnings: a small marker by the light or track with the problem (red), or advice (amber).
     for (const m of markers) {
       const dot = new THREE.Mesh(new THREE.SphereGeometry(0.04, 18, 12), new THREE.MeshBasicMaterial({ color: m.severity === 'problem' ? 0xc8352b : 0xd99a1e, toneMapped: false, depthTest: false, transparent: true }));
@@ -975,6 +1077,45 @@ export class View3D {
       const dir = group.reduce((v, s) => v.add(s.dir), new THREE.Vector3()).normalize();
       const lm = group.reduce((n, s) => n + s.lm, 0);
       this.spot(pos, pos.clone().add(dir), { lm, beam: group[0].beam }, color, level);
+    }
+  }
+
+  // What makes a lit light read as on (like a render): a soft halo on each lens, and a soft pool
+  // of light where its beam first lands (the floor, a table, the wall). The spotlights (a few
+  // shared) do the real lighting; these are drawn on top, additive, so each head shows its own.
+  glows(sources, color, level) {
+    const tex = glowTexture(), exp = this.renderer.toneMappingExposure;
+    const solid = [];
+    this.staticRoot.traverse((o) => { if (o.isMesh && !o.userData.ceiling && !o.userData.shadow && o.material && !o.material.transparent) solid.push(o); });
+    const ray = new THREE.Raycaster();
+    for (const s of sources) {
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: color.clone().lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar(HALO * level), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }));
+      halo.scale.setScalar(Math.max(0.06, s.across * HALO_SIZE));
+      halo.position.copy(s.pos).addScaledVector(s.dir, 0.004);
+      halo.raycast = () => {};
+      this.root.add(halo);
+      if (s.face) { halo.userData.face = s.face; this.wallItems.push(halo); }
+      ray.set(s.pos.clone().addScaledVector(s.dir, 0.03), s.dir);
+      ray.far = 12;
+      const hit = ray.intersectObjects(solid, false)[0];
+      if (!hit?.face) continue;
+      const d = hit.distance + 0.03;
+      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
+      if (n.dot(s.dir) > 0) n.negate();
+      const r = Math.min(1.4, Math.max(0.08, d * Math.tan((s.beam * Math.PI) / 360) * 1.25));
+      const E = (peakCandela(s.lm, s.beam) / (d * d)) * Math.max(0.2, -n.dot(s.dir));
+      const v = Math.min(POOL, (POOL_GAIN * E * exp) / Math.PI) * level;
+      if (v < 0.01) continue;
+      const pool = new THREE.Mesh(new THREE.PlaneGeometry(2 * r, 2 * r), new THREE.MeshBasicMaterial({ map: tex, color: color.clone().lerp(new THREE.Color(1, 1, 1), 0.4).multiplyScalar(v), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }));
+      pool.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+      pool.position.copy(hit.point).addScaledVector(n, 0.004);
+      pool.raycast = () => {};
+      this.root.add(pool);
+      // On a wall: hidden with it when the camera is behind that wall.
+      for (let o = hit.object; o; o = o.parent) {
+        const face = Object.keys(this.walls || {}).find((k) => this.walls[k] === o);
+        if (face) { pool.userData.face = face; this.wallItems.push(pool); break; }
+      }
     }
   }
 
