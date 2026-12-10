@@ -320,6 +320,11 @@ function finishFamily(family, model) {
 }
 // Variant finish -> shared finish photo -> variant photo -> family photo -> null.
 // A finish-page photo may represent several sizes, as it does in the catalogue.
+// The page's BUILD (this module is loaded as photos.js?v=BUILD): photos carry it too, so a redrawn
+// photo is never served from the browser's cache. Empty in node tests.
+const V = (() => { try { return new URL(import.meta.url).search; } catch { return ''; } })();
+const versioned = (u) => (u && V ? `${u}${V}` : u);
+
 export function photoFor(codeOrModel, finish) {
   if (typeof codeOrModel !== 'string') return null;
   for (const family of FAMILIES) {
@@ -327,8 +332,8 @@ export function photoFor(codeOrModel, finish) {
     if (!variant && family.id !== codeOrModel) continue;
     const chosen = variant ?? family.variants[0];
     const key = finishKey(finish, chosen);
-    return FINISH_PHOTOS[finishFamily(family, chosen.model)]?.[key]
-      ?? MODEL_PHOTOS[chosen.model] ?? FAMILY_PHOTOS[family.id] ?? null;
+    return versioned(FINISH_PHOTOS[finishFamily(family, chosen.model)]?.[key]
+      ?? MODEL_PHOTOS[chosen.model] ?? FAMILY_PHOTOS[family.id] ?? null);
   }
   return null;
 }
