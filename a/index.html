@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="robots" content="noindex,nofollow">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
 <title>Archilight Lighting Designer</title>
 <meta name="description" content="Plan KC M7 track lights in a 3D room, then ask for a quote.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -14,7 +14,7 @@
 // through the import map), styles.css and app.js load with ?v=BUILD, so a browser never mixes
 // new and old files. MODULES must list every file in js/ (a local test checks it).
 (function () {
-  var BUILD = '2026-12-11i';
+  var BUILD = '2026-12-14a';
   var MODULES = ['aim', 'app', 'beams', 'calc', 'camera', 'catalog', 'data', 'decor-data', 'decor', 'furniture', 'ies-data', 'ies', 'ieslight', 'inroom', 'interior', 'model-data', 'models-files', 'models', 'plan', 'rooms', 'schedule', 'scheme', 'state', 'thumbs', 'tracks', 'view3d', 'wash'];
   var M7 = ['bom', 'catalog', 'constants', 'curves', 'drawings', 'grow', 'icons', 'layout', 'light', 'models3d', 'photos', 'markers', 'popover', 'rules', 'shapes', 'soar', 'soar3d', 'view'];
   var imports = {
@@ -69,10 +69,11 @@
       <div id="stage-editor" class="stage-editor" hidden></div>
       <div id="stage-tools" class="stage-tools" role="toolbar" hidden></div>
       <div class="view-bar" role="toolbar" aria-label="View">
-      <button type="button" class="bar-btn" id="view-3d" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg><span>3D view</span></button>
-      <button type="button" class="bar-btn" id="view-top" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12h16M12 4v16"/></svg><span>Top view</span></button>
+      <button type="button" class="bar-btn" id="view-3d" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg><span>3D<span class="wide-only"> view</span></span></button>
+      <button type="button" class="bar-btn" id="view-top" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M4 12h16M12 4v16"/></svg><span>Top<span class="wide-only"> view</span></span></button>
       <button type="button" class="bar-btn" id="view-up" aria-pressed="false" title="Stand in the room and look up at the lights"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2.5 15.5S6 9 12 9s9.5 6.5 9.5 6.5S18 22 12 22s-9.5-6.5-9.5-6.5z"/><circle cx="12" cy="15.5" r="3"/><path d="M12 2v4M9.5 4 12 1.8 14.5 4"/></svg><span>Look up</span></button>
       <button type="button" class="bar-btn" id="reset-view" title="Show the whole room (or double-click the background)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4H4v4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M9 9h6v6H9z"/></svg><span>Centre</span></button>
+      <button type="button" class="bar-btn bar-more" id="view-more" aria-expanded="false" title="Move, lights on or off, daylight"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></button>
       <button type="button" class="bar-btn" id="view-move" aria-pressed="false" title="Drag to slide the room instead of turning it"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg><span>Move</span></button>
         <span class="bar-sep" aria-hidden="true"></span>
       <button type="button" class="bar-btn" id="lights" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 17v-2a6 6 0 1 1 6 0v2M9 17h6M9 20h6M11 23h2"/></svg><span>Lights</span></button>

@@ -1102,3 +1102,60 @@ body { background: var(--white); }
 .opt-swatch[aria-pressed="true"] { border: 2px solid var(--select); }
 .opt-chip:focus-visible, .opt-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .series-colours { margin: 0 0 14px; }
+
+/* ---- GPT UX round (2026-12-14) ---- */
+.nowrap { white-space: nowrap; }
+/* The room's size above the categories: a sample room until it is set. */
+.room-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0 0 14px; color: var(--c-meta); font-size: var(--fs-meta); }
+.room-line .ico, .room-line .ui-icon { width: 16px; height: 16px; flex: none; }
+.room-line .link { padding: 2px 0; font-size: inherit; color: var(--c-title); }
+.add-hint b { font-weight: 600; color: var(--c-title); }
+/* How many of a model are in the room, on its card. */
+.added-badge { position: absolute; top: 6px; left: 6px; z-index: 1; padding: 3px 7px; background: var(--c-title, #161616); color: #fff; font: 600 11px/1.2 var(--f-body); white-space: nowrap; }
+.series-in { display: inline-block; width: auto; height: auto; margin-left: 6px; padding: 2px 6px; font: 600 11px/1.2 var(--f-body); vertical-align: middle; }
+/* The light chip: a cue that it opens; before any light it only says what to do first. */
+.light-chip .chip-more { color: var(--c-title); text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.light-chip.is-waiting { cursor: default; font-weight: 500; border-left: 3px solid var(--hair); }
+.light-chip.is-waiting .chip-word { color: var(--c-meta); }
+/* Quote: two steps, shown before leaving the planner. */
+.quote-note { margin: 0 0 10px; color: var(--c-meta); font-size: var(--fs-meta); line-height: 1.45; }
+.quote-steps { display: grid; gap: 12px; }
+.quote-list { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.quote-list li { display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: start; font-size: var(--fs-body); line-height: 1.45; color: var(--c-title); }
+.quote-n { display: grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--c-title); font: 600 12px/1 var(--f-body); }
+.quote-list li.is-done .quote-n { background: var(--select); border-color: var(--select); color: #fff; }
+.quote-n .ui-icon, .quote-n .ico { width: 14px; height: 14px; }
+.quote-list .link { padding: 0; margin-left: 4px; font-size: inherit; }
+.quote-steps .quote-open { text-decoration: none; }
+.quote-steps .muted { margin: 0; }
+.quote-text textarea { width: 100%; font: 12px/1.4 ui-monospace, monospace; }
+/* Toast: its action never wraps or shrinks. */
+#toast-see { flex: none; white-space: nowrap; }
+#toast-text { min-width: 0; }
+/* The floating Centre chip is not needed: Centre is always on the view bar. */
+.centre-chip { display: none !important; }
+/* View bar: More (phones only) shows Move, Lights and Daylight on a second row. */
+.bar-more { display: none; }
+@media (max-width: 760px) {
+  .wide-only { display: none; }
+  .bar-more { display: inline-flex; }
+  .view-bar { flex-wrap: wrap; justify-content: space-between; overflow: visible; row-gap: 0; }
+  .view-bar .bar-btn { padding: 0 6px; }
+  .view-bar .bar-sep { display: none; }
+  .view-bar:not(.is-more) #view-move, .view-bar:not(.is-more) #lights, .view-bar:not(.is-more) #day { display: none; }
+  .view-bar.is-more #view-move { margin-left: auto; }
+  .view-bar.is-more #day { margin-right: auto; }
+  .bar-more[aria-expanded="true"] { color: var(--c-title); box-shadow: inset 0 -2px 0 var(--select); }
+  /* The toast sits just under the room and the tabs, not over the list a finger is using. */
+  .toast { top: calc(var(--stage-h, 0px) + 56px); bottom: auto; padding: 8px 12px; font-size: var(--fs-meta); }
+}
+/* Phones under 600 px: the hint is a strip under the room, so the light chip can stay. 600-760 px:
+   the hint pill has the top, as before. */
+@media (max-width: 599px) {
+  .stage-view:has(.stage-hint:not(.is-empty)) .light-chip-slot { display: block; }
+}
+@media (max-width: 379px) {
+  .view-bar { padding: 4px 2px; }
+  .view-bar .bar-btn { padding: 0 4px; gap: 3px; }
+  .view-bar .bar-btn .ui-icon { width: 16px; height: 16px; }
+}

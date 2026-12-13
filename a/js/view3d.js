@@ -438,7 +438,8 @@ export class View3D {
   focusTrack(id, free = null, zoom = false) {
     const M = this.input?.m7, t = M?.tracks.find((x) => x.id === id);
     if (!t) return false;
-    const ids = new Set(zoom === 'look' ? runOf(M, id) : [id]);
+    // 'run' (a track just added): its whole run in view, calmly (no zoom), so the room stays round it.
+    const ids = new Set(zoom === 'look' || zoom === 'run' ? runOf(M, id) : [id]);
     ids.add(id);
     const box = new THREE.Box3();
     for (const p of this.pickables) {
@@ -467,7 +468,7 @@ export class View3D {
       });
       look = v.kind;
       pose = { eye: new THREE.Vector3(...v.eye), target: new THREE.Vector3(...v.target) };
-    } else pose = gentleFrame(THREE, this.camera, this.controls.target, pts, { free, zoom });
+    } else pose = gentleFrame(THREE, this.camera, this.controls.target, pts, { free, zoom: zoom === 'run' ? false : zoom });
     if (!pose) return false;
     // Looking up at a ceiling track: let the view go below the target while framed.
     this.controls.maxPolarAngle = Math.PI * 0.9;

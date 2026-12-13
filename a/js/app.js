@@ -37,6 +37,8 @@ const app = {
   tab: 'add', cat: null, pickFinish: {}, roomOpen: false, viewMode: 'room', resultsKey: '',
   // Which curve the Curve keys add (js/m7/curves.js); chosen on the track card while an end is picked.
   curve: DEFAULT_CURVE,
+  // The track a tapped light goes on while nothing is picked: the last track picked or added.
+  target: null, quoteOpen: false, moreOpen: false,
 };
 
 function exists(ref) {
@@ -55,6 +57,8 @@ function commit(next, notices = [], { record = true, prev = app.state, hint = nu
   // The first track in the room: the Add tab moves on to the lights; no tracks left: back to Tracks.
   if (prev && !prev.tracks.length && next.tracks.length && (!app.cat || app.cat === 'tracks')) app.cat = 'spot';
   if (prev && prev.tracks.length && !next.tracks.length) app.cat = null;
+  // A changed plan: the copied quote list is out of date; Ask for a quote copies it again.
+  if (prev !== next) { app.quoteOpen = false; app.copyOk = false; app.copyText = ''; }
   app.state = next;
   app.notices = notices;
   app.hint = hint;
@@ -81,13 +85,29 @@ function undo() {
   toast('Undone.');
 }
 
-// The track a tapped light goes on: the selected one (or the selected light's), else a new one.
+// The track a tapped light goes on: the selected one (or the selected light's), else the last track
+// picked or added (letting go of a pick never means "a new track"), else the newest track. With no
+// track in the room: null, and the light comes on a new track.
 function targetTrack() {
   const L = app.state, ref = app.selected;
   if (ref?.type === 'track') return ref.id;
   if (ref?.type === 'light') return L.lights.find((l) => l.id === ref.id)?.track;
-  return null;
+  if (L.tracks.some((t) => t.id === app.target)) return app.target;
+  return L.tracks.filter((t) => !isStand(t)).at(-1)?.id ?? L.tracks.at(-1)?.id ?? null;
 }
+
+// What a toast says after a light is added: its name and watts, the track it went on and how many
+// lights that track now has (no piece lengths: a joined run is one track).
+function addedText(L, lightId, made = false) {
+  const l = L.lights.find((x) => x.id === lightId);
+  const found = l && variantByCode(l.code);
+  if (!found) return '';
+  const what = `${found.family.name} ${found.variant.watts} W`;
+  if (made) return `${what} added on a new track, ${trackNo(L, l.track)}.`;
+  const ids = T.runOf(L, l.track), n = L.lights.filter((x) => ids.includes(x.track)).length;
+  return `${what} added to ${trackNo(L, l.track)} · ${n} light${n === 1 ? '' : 's'} on it.`;
+}
+const lightsOnRun = (L, id) => { const ids = T.runOf(L, id); return L.lights.filter((x) => ids.includes(x.track)).length; };
 
 // ---- Placing a light from the search ---------------------------------------------------------------
 
@@ -98,10 +118,14 @@ function place(entry, code = entry?.code, finish = null) {
   if (!r.id) return toast(r.message);
   app.selected = { type: 'light', id: r.id };
   app.itemOpen = false; // keep the Add list in view while adding
-  app.focus = r.layout.lights.find((l) => l.id === r.id)?.track ?? null;
-  app.focusZoom = true;
+  app.focus = r.track ?? null;
+  app.target = r.track ?? app.target;
+  // Brought into view if it is not; moved nearer only for the first light on a track (more lights
+  // on the same track keep the view as it is).
+  app.focusZoom = lightsOnRun(r.layout, r.track) === 1;
   commit(r.layout);
-  return toast(r.message);
+  const fits = !r.message.endsWith('See the warning.');
+  return toast(fits ? addedText(r.layout, r.id, r.made) || r.message : r.message);
 }
 
 // ---- Tracks ------------------------------------------------------------------------------------------
@@ -116,9 +140,10 @@ function addTrack(shape = 'straight') {
   const id = r.ids[0];
   app.selected = { type: 'track', id };
   app.focus = id;
-  // A straight: look up at it from standing height (view3d focusTrack). A curved shape is best
-  // seen whole: the view shows the whole room.
-  app.focusZoom = CURVED_SHAPES[shape] ? 'room' : 'look';
+  app.target = id;
+  // The whole new track stays in view with the room round it (view3d focusTrack 'run': nothing moves
+  // when it is already on screen). A curved shape: the whole room. Look up is the customer's choice.
+  app.focusZoom = CURVED_SHAPES[shape] ? 'room' : 'run';
   const name = SHAPE_CARDS.find((c) => c.shape === shape)?.name || 'Track';
   const how = shape === 'straight' ? 'Drag a round end to change its length.' : 'Drag it to move it as a whole.';
   commit(r.layout, [], { hint: { text: `${shape === 'straight' ? 'Track' : name} added.${r.notice ? ` ${r.notice}` : ''} ${how}` } });
@@ -152,7 +177,7 @@ function stepRow(key, delta) {
   const row = trackRows(app.state).flatMap((t) => t.lights).find((x) => x.key === key);
   if (!row) return undefined;
   if (delta > 0 && app.state.lights.length >= MAX_LIGHTS) return toast(`Up to ${MAX_LIGHTS} lights here.`);
-  if (delta > 0) { app.focus = row.track; app.focusZoom = true; }
+  if (delta > 0) { app.focus = row.track; app.focusZoom = false; }
   return commit(T.stepLights(app.state, row, delta).layout);
 }
 
@@ -393,9 +418,9 @@ function seriesRow(e, inRoom, codesInRoom, open) {
   const fins = e.finishes || [], chosen = fins.some((f) => f.code === app.pickFinish[e.id]) ? app.pickFinish[e.id] : null;
   const colours = fins.length > 1 ? `<div class="series-colours" role="group" aria-label="${esc(`${e.name} colours`)}"><small>Colour <b>${esc(chosen ? fins.find((f) => f.code === chosen).name : 'to match the track')}</b></small><span class="track-pop-chips">${fins.map((f) => `<button type="button" class="opt-swatch" data-series-colour="${esc(e.id)}" data-fcode="${esc(f.code)}" aria-pressed="${f.code === chosen}" aria-label="${esc(f.name)}" title="${esc(f.name)}"><span class="swatch dot" style="background:${C.swatch(f.code)}"></span></button>`).join('')}</span></div>` : '';
   const item = (x) => {
-    const here = x.code && codesInRoom.has(x.code), pinned = e.matched && x.code === e.code;
-    return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"${chosen ? ` data-drag-finish="${esc(chosen)}"` : ''}` : ''} aria-label="${esc(`${e.name} ${x.model}, ${sizeWord(e.type, x)}${here ? ', in the room' : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `${x.model} · order code ${x.code}` : `${x.model}: order code to be confirmed by Archilight`)}">
-      ${here ? `<span class="result-marker">${ICON.check}</span>` : ''}
+    const n = (x.code && codesInRoom.get(x.code)) || 0, here = n > 0, pinned = e.matched && x.code === e.code;
+    return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"${chosen ? ` data-drag-finish="${esc(chosen)}"` : ''}` : ''} aria-label="${esc(`${e.name} ${x.model}, ${sizeWord(e.type, x)}${here ? `, ${n} added` : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `${x.model} · order code ${x.code}` : `${x.model}: order code to be confirmed by Archilight`)}">
+      ${here ? `<span class="added-badge" aria-hidden="true">Added · ${n}</span>` : ''}
       <span class="result-photo">${pic(x.model, chosen, e.type, true)}</span>
       <span class="result-text"><span class="result-name">${esc(x.model)}</span><small>${esc(sizeWord(e.type, x))}</small><small class="order-code">${esc(x.code || 'Code to be confirmed')}</small></span>
     </button>`;
@@ -403,7 +428,7 @@ function seriesRow(e, inRoom, codesInRoom, open) {
   return `<section class="series${open ? ' is-open' : ''}">
     <div class="series-head-wrap"><button type="button" class="series-head" data-series="${esc(e.id)}" aria-expanded="${open}" aria-controls="series-${esc(e.id)}"${e.code ? ` data-drag-code="${esc(e.code)}" data-drag-name="${esc(e.name)}"` : ''}>
       <span class="series-pic">${pic(e.model, null, e.type, true)}</span>
-      <span class="series-text"><span class="series-name">${esc(e.name)}${inRoom ? ` <span class="series-in" title="In the room">${ICON.check}</span>` : ''}</span><small>${n > 1 ? `${n} products · ` : ''}${wattRange(e.watts)}</small></span>
+      <span class="series-text"><span class="series-name">${esc(e.name)}${inRoom ? ` <span class="series-in" title="In the room">${vs.reduce((k, x) => k + ((x.code && codesInRoom.get(x.code)) || 0), 0)} added</span>` : ''}</span><small>${n > 1 ? `${n} products · ` : ''}${wattRange(e.watts)}</small></span>
       <span class="series-arrow">${icon('down')}</span>
     </button>${infoButton(`light-${e.id}`, `About ${e.name}`, facts, { cls: 'series-info' })}</div>
     <div class="series-body" id="series-${esc(e.id)}"${open ? '' : ' hidden'}>${colours}<div class="card-grid">${vs.map(item).join('')}</div></div>
@@ -490,9 +515,10 @@ function renderResults() {
   const shapes = cat === 'floor' ? [] : cat === 'tracks' ? SHAPE_CARDS : q ? SHAPE_CARDS.filter((c) => shapeHit(c, q)) : [];
   const lights = cat === 'tracks' || cat === 'floor' ? [] : C.search(app.query, cat || 'all');
   const inRoom = C.inRoomIds(app.state);
-  const codesInRoom = new Set(app.state.lights.map((l) => l.code));
+  const codesInRoom = new Map();
+  for (const l of app.state.lights) codesInRoom.set(l.code, (codesInRoom.get(l.code) || 0) + 1);
   app.openSeries ||= new Set();
-  const key = `${q}|${cat}|${[...inRoom].join(',')}|${[...codesInRoom].join(',')}|${[...app.openSeries].join(',')}|${JSON.stringify(app.pickFinish)}|${app.add.type}|${app.add.finish}`;
+  const key = `${q}|${cat}|${[...inRoom].join(',')}|${[...codesInRoom].map((x) => x.join(':')).join(',')}|${[...app.openSeries].join(',')}|${JSON.stringify(app.pickFinish)}|${app.add.type}|${app.add.finish}`;
   const soar = cat === 'floor' || (q && soarHit(q)) ? [soarCard()] : [];
   const n = shapes.length + lights.length + soar.length;
   $('#search-status').textContent = q ? (n ? `${n} match${n === 1 ? '' : 'es'}.` : 'No match.') : '';
@@ -705,6 +731,12 @@ function placeTools() {
     const zl = zb.left - box.left, zt = zb.top - box.top, zbm = zb.bottom - box.top;
     if (left + w > zl && top < zbm && top + h > zt) left = Math.max(8, zl - w - 8);
   }
+  // Never over the light-level chip: below it when they would meet.
+  const chip = $('#light-chip');
+  if (chip && !chip.hidden) {
+    const cb = chip.getBoundingClientRect(), cl = cb.left - box.left, cr = cb.right - box.left, ct = cb.top - box.top, cbm = cb.bottom - box.top;
+    if (cb.height && left < cr && left + w > cl && top < cbm && top + h > ct) top = Math.min(cbm + 8, Math.max(lo, hi - h));
+  }
   // Never over the hint pill: below it when they would meet (a pill inside the picture; on a phone the
   // hint is a strip under it).
   const hint = $('#hint');
@@ -782,13 +814,17 @@ const BAND_TIP = { dim: 'The room looks a bit dark', ok: 'Light looks about righ
 function lightChipHtml() {
   const c = card();
   if (!c) return '';
+  // No lights yet: no verdict, just what to do first.
+  if (!app.state.lights.length) return `<span class="light-chip light-band-none is-waiting">${icon('sun')}<span class="chip-text"><span class="chip-word">Add lights to check the light level</span></span></span>`;
   const tip = BAND_TIP[c.band] || 'Light level';
+  const more = c.band === 'ok' ? 'Details' : 'How to improve';
   const details = popText(
     `<b>${esc(tip)}</b>`,
     `About ${esc(c.numbers)}.`,
-    c.advice ? esc(c.advice) : '',
-    '<small class="pop-note">A rough estimate to guide you, not a lighting calculation. Real light depends on the room, its surfaces and where the lights point.</small>');
-  return `<span class="pop-wrap light-chip-wrap"><button type="button" class="light-chip light-band-${c.band || 'none'}" data-pop="light-level" aria-expanded="false" aria-controls="pop-light-level" aria-label="${esc(`${tip}. Rough guide only. More about it`)}">${icon(c.band === 'ok' ? 'check' : 'sun')}<span class="chip-text"><span class="chip-word">${esc(tip)}</span><small>Rough guide only</small></span></button><span class="pop" id="pop-light-level" role="dialog" aria-label="About the light level" tabindex="-1" hidden>${details}</span></span>`;
+    c.advice ? `<b>${c.band === 'ok' ? 'Tip' : 'How to improve'}:</b> ${esc(c.advice)}` : '',
+    app.day ? 'The picture shows daylight now. This estimate counts your lights only: turn Daylight off to see them in the evening.' : '',
+    '<small class="pop-note">Rough guide only: an estimate to guide you, not a lighting calculation. Real light depends on the room, its surfaces and where the lights point. Archilight can help with any plan.</small>');
+  return `<span class="pop-wrap light-chip-wrap"><button type="button" class="light-chip light-band-${c.band || 'none'}" data-pop="light-level" aria-expanded="false" aria-controls="pop-light-level" aria-label="${esc(`${tip}. Rough guide only. ${more}`)}">${icon(c.band === 'ok' ? 'check' : 'sun')}<span class="chip-text"><span class="chip-word">${esc(tip)}</span><small>Rough guide · <span class="chip-more">${more} ›</span></small></span></button><span class="pop" id="pop-light-level" role="dialog" aria-label="About the light level" tabindex="-1" hidden>${details}</span></span>`;
 }
 
 function renderLightChip() {
@@ -819,7 +855,7 @@ function lightRow(row) {
     <span class="row-pic" data-drag-code="${esc(row.orderCode)}" data-drag-finish="${esc(row.finishCode)}" data-drag-name="${esc(row.name)}" title="Drag into the room for one more">${pic(row.code, row.finishCode, row.type === 'Pendant' ? 'pendant' : row.type === 'Linear light' ? 'linear' : 'spot', true)}</span>
     <div class="row-text">
       <p class="row-name"><button type="button" class="name-button" data-pick="light" data-id="${esc(row.ids[0])}" aria-pressed="${row.ids.includes(sel)}" aria-label="${esc(`Edit ${row.name}, ${row.type}, ${row.watts} W, ${row.finish}`)}" title="${esc(`${row.type} · ${row.watts} W · ${row.code}`)}">${esc(row.name)}</button></p>
-      <p class="row-meta">${finishDot(row.finishCode, row.finish)}<span>${esc(row.finish)} · ${row.watts} W</span></p>
+      <p class="row-meta">${finishDot(row.finishCode, row.finish)}<span>${esc(row.finish)} · <span class="nowrap">${row.watts} W</span></span></p>
       ${each ? `<p class="row-each">${each}</p>` : ''}
       ${drop}
     </div>
@@ -882,6 +918,7 @@ function renderAdd() {
   if (!$('#search')) {
     $('#shop-search').innerHTML = `
       <label class="search">${icon('search')}<span class="sr">Search tracks and lights</span><input id="search" type="search" placeholder="What are you looking for?" autocomplete="off"></label>
+      <p class="room-line" id="room-line"></p>
       <div class="cat-chips" role="group" aria-label="Category">${CATS.map(([k, label, ic]) => `<button type="button" class="cat-chip" data-cat="${k}" aria-pressed="false">${icon(ic)}<span>${label}</span></button>`).join('')}</div>
       <p class="add-hint" id="add-hint"></p>
       <div id="search-status" class="sr" role="status" aria-live="polite" aria-atomic="true"></div><div id="results"></div>
@@ -894,15 +931,29 @@ function renderAdd() {
     hint.innerHTML = `${icon('floor')}<span>Tap to stand it in the room</span>`;
     hint.title = 'A floor lamp with a fixed pole: it plugs into a wall socket. Then pick it and add spot heads to its pole.';
   } else if (cat === 'tracks') {
-    hint.innerHTML = `${icon('track')}<span>Drag a track into the room</span>`;
-    hint.title = 'Or tap it: a new 2 m track goes on the ceiling.';
+    hint.innerHTML = `${icon('track')}<span>Tap to add, or drag into position</span>`;
+    hint.title = 'A tap puts a new track in the middle of the ceiling. Drag it to put it on a wall or another spot.';
   } else {
+    // Where a tapped light goes: said all the time, and that track is the picked one or the last one used.
     const t = L.tracks.find((x) => x.id === targetTrack());
-    hint.innerHTML = `${icon('track')}<span>${t ? `Tap adds to ${esc(trackNo(L, t.id))}` : 'Drag a light into the room'}</span>`;
-    hint.title = t ? `A tap puts the light on the ${T.trackName(t).toLowerCase()}.` : 'Onto a track, the ceiling or a wall. A tap puts it on a new 2 m track on the ceiling.';
+    hint.innerHTML = t
+      ? `${icon('track')}<span>Adding lights to <b>${esc(trackNo(L, t.id))}</b> · tap a light, or drag it</span>`
+      : `${icon('track')}<span>Tap a light: it comes on a new ceiling track. Or drag it into the room.</span>`;
+    hint.title = t ? `A tap puts the light on ${trackNo(L, t.id)}. Pick another track in the room to add to that one, or drag a light onto the ceiling for a new track.` : 'Drag onto the ceiling or a wall to choose where.';
   }
+  renderRoomLine();
   renderResults();
   if (focused) $('#search').focus();
+}
+
+// The room's size near the Add list: a sample room until its size is set, with a link to the Room tab.
+const mText = (mm) => (mm / 1000).toFixed(2).replace(/\.?0+$/, '');
+function renderRoomLine() {
+  const el = $('#room-line'), r = app.state.room, x = ROOMS[r.key];
+  if (!el || !x) return;
+  const sample = x.size.every((v, i) => Math.abs(v * 1000 - [r.length, r.width, r.height][i]) < 1);
+  const html = `${icon('size')}<span>${sample ? `Sample ${esc(x.label.toLowerCase())}` : `Your ${esc(x.label.toLowerCase())}`} · ${mText(r.length)} × ${mText(r.width)} m</span><button type="button" class="link" data-action="room-size">${sample ? 'Set your size' : 'Change'}</button>`;
+  if (el.innerHTML !== html) el.innerHTML = html;
 }
 
 // Joined pieces count as one track.
@@ -934,11 +985,9 @@ function renderList() {
         ${infoButton('quote-info', 'How the quote works', popText('We copy your tracks, lights, parts list and things to check, and open the Archilight enquiry form in a new tab.', 'Paste the list in and send it. Nothing is sent until you do.'))}
       </div>
       ${partsHtml()}
-      <button type="button" class="primary quote" data-action="quote">${icon('send')}<span>Ask for a quote</span></button>
+      ${app.quoteOpen ? quoteSteps() : `<p class="quote-note">We copy your list for you to paste into the Archilight enquiry form. Nothing is sent until you send it.</p>
+      <button type="button" class="primary quote" data-action="quote">${icon('send')}<span>Ask for a quote</span></button>`}
     </div>` : ''}
-    ${app.copyMsg ? `<p class="${app.copyOk ? 'ok-msg' : 'field-msg'}" role="status">${esc(app.copyMsg)}</p>` : ''}
-    ${app.formBlocked ? `<p><a class="text-link" href="${ENQUIRY_URL}" target="_blank" rel="noopener">Open the enquiry form ↗</a></p>` : ''}
-    ${app.copyText ? `<label>Your list<textarea id="list-text" rows="8" readonly>${esc(app.copyText)}</textarea></label>` : ''}
     <p class="distributor"><a class="text-link" href="${DISTRIBUTOR.url}" target="_blank" rel="noopener" title="${esc(`Archilight is sold in New Zealand by ${DISTRIBUTOR.name}`)}">Sold by ${esc(DISTRIBUTOR.name)} ${icon('out')}</a></p>`;
 }
 
@@ -961,6 +1010,8 @@ function renderBars() {
   $('#view-top').setAttribute('aria-pressed', String(app.viewMode === 'top'));
   $('#view-up').setAttribute('aria-pressed', String(app.viewMode === 'up'));
   $('#view-move').setAttribute('aria-pressed', String(Boolean(app.moveMode)));
+  $('.view-bar').classList.toggle('is-more', app.moreOpen);
+  $('#view-more').setAttribute('aria-expanded', String(app.moreOpen));
 }
 
 function setTab(tab, { focus = false } = {}) {
@@ -971,13 +1022,11 @@ function setTab(tab, { focus = false } = {}) {
   if (focus) $(`#tab-${app.tab}`).focus();
 }
 
-// Quote → in the room bar: the List tab's quote part, in view, its button focused.
+// Quote → in the room bar: the List tab, with the same two quote steps (the list copied at once).
 function openQuote() {
   setTab('list');
-  const part = $('#quote-part');
-  if (!part) { $('#chosen-heading')?.focus(); return; }
-  part.scrollIntoView({ block: 'nearest' });
-  part.querySelector('.quote')?.focus({ preventScroll: true });
+  if (!$('#quote-part')) { $('#chosen-heading')?.focus(); return; }
+  askQuote();
 }
 
 async function shareLink() {
@@ -1008,13 +1057,28 @@ function partsHtml() {
 
 // ---- Quote -----------------------------------------------------------------------------------------
 
-// Open the enquiry form in the same click (pop-up rules), copy the list, then say what happened.
+// Asking for a quote, in two steps the customer sees before leaving: (1) the list is copied (or shown,
+// selected, when the browser blocks copying), (2) they open the enquiry form themselves, paste it and
+// send. The plan stays in this tab; the list carries a link back to it.
+function quoteSteps() {
+  const copied = app.copyOk;
+  return `<div class="quote-steps" id="quote-steps" role="group" aria-label="Ask for a quote">
+    <ol class="quote-list">
+      <li class="${copied ? 'is-done' : ''}"><span class="quote-n">${copied ? icon('check') : '1'}</span><span>${copied ? '<b>Your list is copied.</b>' : '<b>Copy your list</b> from the box below.'}${copied ? ` <button type="button" class="link" data-action="quote">Copy again</button>` : ''}</span></li>
+      <li><span class="quote-n">2</span><span><b>Open the enquiry form</b> and paste the list into its message box, then send it. Nothing is sent until you do.</span></li>
+    </ol>
+    ${copied ? '' : `<label class="quote-text">Your list<textarea id="list-text" rows="8" readonly>${esc(app.copyText)}</textarea></label>`}
+    <a class="primary quote quote-open" href="${ENQUIRY_URL}" target="_blank" rel="noopener">${icon('send')}<span>Open the enquiry form</span>${icon('out')}</a>
+    <p class="muted small">It opens in a new tab. Your plan stays here, and the list has a link back to it.</p>
+  </div>`;
+}
+
 async function askQuote() {
-  const copying = copyList();
-  const w = window.open(ENQUIRY_URL, '_blank');
-  if (w) w.opener = null;
-  app.formBlocked = !w;
-  await copying;
+  app.quoteOpen = true;
+  await copyList();
+  const box = $('#quote-steps');
+  box?.scrollIntoView({ block: 'nearest' });
+  (app.copyOk ? box?.querySelector('.quote-open') : $('#list-text'))?.focus({ preventScroll: true });
 }
 
 async function copyList() {
@@ -1023,11 +1087,10 @@ async function copyList() {
     await navigator.clipboard.writeText(text);
     app.copyOk = true;
     app.copyText = '';
-    app.copyMsg = app.formBlocked ? 'List copied. Open the enquiry form below and paste it in.' : 'List copied. Paste it into the enquiry form in the new tab.';
+    toast('Your list is copied. Now open the enquiry form.', { see: false });
   } catch {
     app.copyOk = false;
     app.copyText = text;
-    app.copyMsg = `Your browser blocked copying. Copy the list below and paste it into the enquiry form${app.formBlocked ? '' : ' in the new tab'}.`;
   }
   renderShop();
   if (!app.copyOk) $('#list-text')?.select();
@@ -1158,21 +1221,25 @@ async function renderStage() {
   app.windowed = windowed;
   app.day = windowed && app.dayPref;
   $('#day').hidden = !windowed;
-  for (const [id, on] of [['lights', app.lightsOn], ['day', app.day]]) {
+  // The two switches say their state in words too: "Daylight on", "Lights off".
+  for (const [id, on, word] of [['lights', app.lightsOn, 'Lights'], ['day', app.day, 'Daylight']]) {
     $(`#${id}`).setAttribute('aria-pressed', String(on));
+    const label = $(`#${id} > span`), text = `${word} ${on ? 'on' : 'off'}`;
+    if (label && label.textContent !== text) label.textContent = text;
   }
   await ensure3d();
   draw3d();
 }
 
 const MOVE_HINT = () => (matchMedia('(pointer: coarse)').matches
-  ? 'One finger turns the room. Two fingers, or Move below, slide it.'
+  ? 'One finger turns the room. Two fingers slide it.'
   : 'Drag to turn the room. Right-drag, or Move below, slides it.');
 const CLOSE_HINT = () => `${matchMedia('(pointer: coarse)').matches ? 'Double-tap' : 'Double-click'} a track to see its lights up close.`;
 
 function select(ref) {
   if (ref?.type !== app.selected?.type || ref?.id !== app.selected?.id) app.panel = null;
   app.selected = ref;
+  if (ref?.type === 'track' || ref?.type === 'light') app.target = trackOf(ref) ?? app.target;
   app.itemOpen = ref?.type === 'light'; // picked in the room or the list: Item options (not on adding)
   app.hint = null;
   // Said once, the first time a track or light is picked.
@@ -1285,6 +1352,12 @@ function onClick(e) {
     case 'add-to-track': select({ type: 'track', id: d.track }); app.cat = app.cat && app.cat !== 'tracks' ? app.cat : 'spot'; setTab('add'); return render();
     case 'add-track': return addTrack();
     case 'quote': return askQuote();
+    case 'room-size': {
+      setTab('room');
+      const det = $('#room-details');
+      if (det) det.open = true;
+      return $('#room-fields [data-field="length"]')?.focus();
+    }
     case 'toggle-parts': app.partsOpen = !app.partsOpen; return keepFocus(renderShop);
     case 'remove-track': case 'remove-light': return removeSelected();
     case 'remove-track-row': app.selected = { type: 'track', id: d.track }; return removeSelected(); // the whole run
@@ -1443,7 +1516,8 @@ function endCard(drop) {
   if (r?.ok && c.shape) {
     app.selected = { type: 'track', id: r.trackId };
     app.focus = r.trackId;
-    app.focusZoom = CURVED_SHAPES[c.shape] ? 'room' : 'look';
+    app.target = r.trackId;
+    app.focusZoom = CURVED_SHAPES[c.shape] ? 'room' : 'run';
     commit(r.layout, [], { hint: { text: `${r.notice ? `${r.notice} ` : ''}${c.shape === 'straight' ? 'Drag a round end to change its length.' : 'Drag it to move it as a whole.'}` } });
     toast(`${c.name} added.`);
     return;
@@ -1451,8 +1525,9 @@ function endCard(drop) {
   if (r?.ok) {
     if (app.state.lights.length >= MAX_LIGHTS) { toast(`Up to ${MAX_LIGHTS} lights here.`); render(); return; }
     app.selected = { type: 'light', id: r.lightId }; app.itemOpen = false;
+    app.target = r.trackId;
     commit(r.layout, [], { hint: r.notice ? { text: r.notice } : null });
-    toast(r.message);
+    toast(addedText(r.layout, r.lightId, c.target?.kind !== 'track') || r.message);
     return;
   }
   render();
@@ -1493,6 +1568,8 @@ function init() {
     el.addEventListener('input', onInput);
   }
   $('#reset-view').addEventListener('click', () => app.view3d?.resetView({ ease: true }));
+  // Phones: Move, Lights and Daylight sit behind More (a second row of the view bar).
+  $('#view-more').addEventListener('click', () => { app.moreOpen = !app.moreOpen; renderBars(); });
   $('#view-3d').addEventListener('click', () => setViewMode('room'));
   $('#view-top').addEventListener('click', () => setViewMode('top'));
   $('#view-up').addEventListener('click', () => setViewMode('up'));
