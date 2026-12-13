@@ -114,7 +114,7 @@ export function partsList(L) {
     const need = (watts / feeds) * SUPPLY_HEADROOM;
     const size = SUPPLY_SIZES_W.find(w => w >= need - 1e-9) ?? SUPPLY_SIZES_W.at(-1);
     add('supply', null, `48V power supply, about ${size} W (model to be confirmed by Archilight)`,
-      `One per power feed, sized for the lights plus ${Math.round((SUPPLY_HEADROOM - 1) * 100)}% spare`, false, feeds);
+      `One per power feed: lights ${Math.round(watts / feeds * 10) / 10} W plus ${Math.round((SUPPLY_HEADROOM - 1) * 100)}% spare`, false, feeds);
   }
 
   // A piece line used by one track keeps that track's needed / buy note; by several tracks of one

@@ -7,5 +7,6 @@ export const FEED_MAX_W = 100;
 // Shortest pendant cable assumed possible (to be confirmed by Archilight).
 export const MIN_DROP_MM = 100;
 export const SUPPLY_HEADROOM = 1.2;
-export const SUPPLY_SIZES_W = [100, 200];
+// Usual 48 V track driver sizes (assumed; Archilight confirms the model).
+export const SUPPLY_SIZES_W = [30, 60, 100, 150, 200];
 export const FITTING_FACTOR = 0.85;

@@ -248,3 +248,79 @@ export function growOptions(L, id, end, opts = {}) {
     return { dir, ok: r.layout !== L, why: r.layout !== L ? null : r.notice };
   });
 }
+
+// ---- A joined track as one object: its sides' lengths and a whole-shape turn ----------------------
+
+// The sides of a run that can change length: pieces joined at one end only (a free tip). In run order.
+export function runLegs(L, id) {
+  return runOf(L, id).map(x => L.tracks.find(t => t.id === x))
+    .filter(t => t && linkedEnds(L, t).size === 1)
+    .map(t => ({ id: t.id, lengthMm: t.lengthMm, surface: t.surface, axis: t.axis, free: linkedEnds(L, t).has('start') ? 'end' : 'start' }));
+}
+
+// One side of a run at a new length (0.1 m steps, at least 0.3 m): its free tip moves, the joint stays.
+// Kept inside the surface; refused when it would cross the track itself.
+export function setLegLength(L, id, lengthMm) {
+  const t = L.tracks.find(x => x.id === id);
+  const leg = t && runLegs(L, id).find(x => x.id === id);
+  if (!leg) return refuse(L, id, null, GROW_NOTICES.joined);
+  const want = Math.min(MAX_TRACK_MM, Math.max(MIN_TRACK_MM, Math.round(lengthMm / 100) * 100));
+  const max = maxTrackLength(L, id, other(leg.free));
+  const len = Math.min(want, max);
+  if (len === t.lengthMm) return refuse(L, id, leg.free, want > t.lengthMm ? GROW_NOTICES.endStop(t.surface, max) : want < t.lengthMm ? GROW_NOTICES.shortest : null);
+  const layout = resize(L, t, leg.free, len);
+  if (crossesRun(layout, id)) return refuse(L, id, leg.free, GROW_NOTICES.self);
+  return { layout, id, end: leg.free, notice: len < want ? GROW_NOTICES.endStop(t.surface, len) : null };
+}
+
+export const TURN_NOTICES = {
+  ceilingOnly: 'Only a track that is all on the ceiling turns as a whole.',
+  noRoom: 'There is no room to turn it here. Move it or make it smaller first.',
+};
+
+// Turn a whole run on the ceiling a quarter turn (clockwise on the plan) about its middle, then slide
+// it back inside the wall clearances if it now pokes out. Pieces that now run the other way swap their
+// ends (links and light offsets follow), so every piece still runs from start to end in +axis.
+export function turnRun(L, id) {
+  const ids = new Set(runOf(L, id));
+  const pieces = L.tracks.filter(t => ids.has(t.id));
+  if (!pieces.length) return { layout: L, notice: null };
+  if (pieces.some(t => t.surface !== 'ceiling')) return { layout: L, notice: TURN_NOTICES.ceilingOnly };
+  // Every point of the shape: the piece ends and the curves between them.
+  const pts = pieces.flatMap(t => [endUV(t, 'start'), endUV(t, 'end')]);
+  for (const t of pieces) for (const k of t.links) {
+    if (k.corner !== 'curve') continue;
+    const c = curveByKey(k.curve);
+    if (c) pts.push(...curvePath(c, endUV(t, k.end), travel(t, k.end), side(t, k.end, k.turn)).points);
+  }
+  const box = pts.reduce((b, p) => ({ u0: Math.min(b.u0, p.u), u1: Math.max(b.u1, p.u), v0: Math.min(b.v0, p.v), v1: Math.max(b.v1, p.v) }), { u0: Infinity, u1: -Infinity, v0: Infinity, v1: -Infinity });
+  const cu = (box.u0 + box.u1) / 2, cv = (box.v0 + box.v1) / 2;
+  const rot = p => ({ u: cu - (p.v - cv), v: cv + (p.u - cu) });
+  // The turned box, slid inside the clearances (refused when it is bigger than the ceiling allows).
+  const size = surfaceSize(L, 'ceiling');
+  const nb = { u0: cu - (box.v1 - cv), u1: cu - (box.v0 - cv), v0: cv + (box.u0 - cu), v1: cv + (box.u1 - cu) };
+  const shift = (lo, hi, n) => (hi - lo > n - 2 * CLEAR_WALL_MM + 0.5 ? null : lo < CLEAR_WALL_MM ? CLEAR_WALL_MM - lo : hi > n - CLEAR_WALL_MM ? n - CLEAR_WALL_MM - hi : 0);
+  const du = shift(nb.u0, nb.u1, size.u), dv = shift(nb.v0, nb.v1, size.v);
+  if (du === null || dv === null) return { layout: L, notice: TURN_NOTICES.noRoom };
+  const flipped = new Set();
+  const turned = new Map(pieces.map(t => {
+    const a = rot(endUV(t, 'start')), b = rot(endUV(t, 'end'));
+    const axis = across(t.axis);
+    const flip = a[axis] > b[axis];
+    if (flip) flipped.add(t.id);
+    const s = flip ? b : a;
+    return [t.id, { ...t, axis, u: Math.round(s.u + du), v: Math.round(s.v + dv) }];
+  }));
+  const tracks = L.tracks.map(t => {
+    const n = turned.get(t.id);
+    if (!n) return t;
+    return { ...n, links: n.links.map(k => ({ ...k, end: flipped.has(t.id) ? other(k.end) : k.end,
+      ...(k.toEnd ? { toEnd: flipped.has(k.to) ? other(k.toEnd) : k.toEnd } : {}) })) };
+  });
+  const lights = L.lights.map(l => {
+    if (!flipped.has(l.track)) return l;
+    const t = L.tracks.find(x => x.id === l.track);
+    return { ...l, offsetMm: t.lengthMm - l.offsetMm };
+  });
+  return { layout: { ...L, tracks, lights }, notice: null };
+}

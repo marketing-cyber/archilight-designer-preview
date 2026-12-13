@@ -1045,7 +1045,7 @@ export class View3D {
       this.lightMarkers.push(mk);
       // Ceiling lights shine down (or as aimed); on a wall, down and out into the room.
       const dir = t.surface === 'ceiling' ? ceilAim.clone() : f.Z.clone().negate().add(new THREE.Vector3(0, -1, 0)).normalize();
-      sources.push({ pos, dir, lm, beam: found.variant.beamDeg ?? found.variant.beamRangeDeg?.[0] ?? 110, across: headAcrossMm(found) / 1000, face: f.face });
+      sources.push({ pos, dir, lm, beam: l.beamDeg ?? found.variant.beamDeg ?? found.variant.beamRangeDeg?.[0] ?? 110, across: headAcrossMm(found) / 1000, face: f.face });
     }
     if (level > 0) this.glows(sources, color, level);
     // Warnings: a small marker by the light or track with the problem (red), or advice (amber).

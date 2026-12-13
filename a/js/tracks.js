@@ -7,7 +7,7 @@ import { illuminanceGrid, workBorder } from './calc.js';
 import {
   emptyLayout, resizeRoom, addTrack, longestFit, surfaceSize, moveTrack, setTrackLength, setTrackType,
   roundLength, setLightDrop, addLight, moveLight, removeLight, defaultDrop, pointOf, lightHeightMm,
-  moveTrackTo, turnTrack, dropLight, addLightAt, moveShape, runs, runOf, runLength, NOTICES, maxTrackLength, MIN_TRACK_MM, MAX_TRACK_MM, LENGTH_STEP_MM, DROP_TRACK_MM, metres,
+  moveTrackTo, turnTrack, dropLight, addLightAt, moveShape, runs, runOf, runLength, NOTICES, maxTrackLength, MIN_TRACK_MM, MAX_TRACK_MM, LENGTH_STEP_MM, DROP_TRACK_MM, metres, lightCct, lightBeam, beamChoices,
 } from './m7/layout.js';
 import { FAMILIES, variantByCode, TRACKS } from './m7/catalog.js';
 import { isStand, soarByModel, SOAR_BASES, addStand, moveStand, standFacing } from './m7/soar.js';
@@ -65,8 +65,9 @@ export function setRoomSize(L, size) {
 export function fittedNotice(before, after) {
   const was = new Map(before.tracks.map((t) => [t.id, t]));
   const changed = after.tracks.filter((t) => { const w = was.get(t.id); return w && (w.lengthMm !== t.lengthMm || w.u !== t.u || w.v !== t.v); });
-  if (!changed.length) return null;
   const shorter = changed.some((t) => t.lengthMm < was.get(t.id).lengthMm);
+  // Tracks that only kept their place in a resized room need no word.
+  if (!changed.length || (!shorter && before.room.length !== after.room.length) || (!shorter && before.room.width !== after.room.width)) return null;
   const what = changed.length === 1 ? 'A track was' : `${changed.length} tracks were`;
   return `${what} ${shorter ? 'shortened or moved' : 'moved'} to fit the room.`;
 }
@@ -305,12 +306,19 @@ export function lightCardFor(L) {
   return c;
 }
 
+// The colour temperature most lights in the room use (the 3D view's light colour); 3000 K with none.
+function mostCct(L) {
+  const n = new Map();
+  for (const l of L.lights) if (Number.isFinite(l.cct)) n.set(l.cct, (n.get(l.cct) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 3000;
+}
+
 // What view3d.js draws: the room (metres), its furniture, and the M7 layout.
 export function sceneInputs(L) {
   const key = ROOMS[L.room.key] ? L.room.key : 'living';
   const size = sizeM(L);
   return {
-    room: size, roomType: key, cct: 3000, finish: 'White', target: ROOMS[key].lux,
+    room: size, roomType: key, cct: mostCct(L), finish: 'White', target: ROOMS[key].lux,
     down: [], heads: [], track: null, coveLmPerM: 0, coveRuns: [], front: frontWall(key),
     furniture: furnitureFor(key, size), decor: [], m7: L,
     m7Aim: Object.fromEntries(L.lights.map((l) => [l.id, aimDir(L, l)])),
@@ -429,7 +437,7 @@ export function swapLight(L, id, familyId) {
   if (!l || !v || fam.id === l.family) return L;
   const light = { id: l.id, track: l.track, offsetMm: l.offsetMm, family: fam.id, code: v.code,
     finish: v.finishes.some((f) => f.code === l.finish) ? l.finish : finishLike(L.tracks.find((x) => x.id === l.track), v) ?? v.finishes[0].code,
-    aim: fam.adjustable ? l.aim : 'down', tiltDeg: fam.adjustable ? l.tiltDeg : 0 };
+    aim: fam.adjustable ? l.aim : 'down', tiltDeg: fam.adjustable ? l.tiltDeg : 0, cct: lightCct(l, v), beamDeg: lightBeam(null, v) };
   if (fam.type === 'pendant' && Number.isFinite(v.dropMm)) light.dropMm = defaultDrop(L, L.tracks.find((x) => x.id === l.track), v);
   return { ...L, lights: L.lights.map((x) => (x.id === id ? light : x)) };
 }
@@ -439,7 +447,8 @@ export function setLightModel(L, id, code) {
   const now = l && variantByCode(l.code), next = variantByCode(code);
   if (!now || !next || next.family.id !== now.family.id || code === l.code) return L;
   const v = next.variant;
-  const light = { ...l, code, finish: v.finishes.some((f) => f.code === l.finish) ? l.finish : v.finishes[0].code };
+  const light = { ...l, code, finish: v.finishes.some((f) => f.code === l.finish) ? l.finish : v.finishes[0].code,
+    cct: lightCct(l, v), beamDeg: lightBeam(null, v) };
   delete light.dropMm;
   let out = { ...L, lights: L.lights.map((x) => (x.id === id ? light : x)) };
   if (next.family.type === 'pendant' && Number.isFinite(v.dropMm)) {
@@ -448,6 +457,17 @@ export function setLightModel(L, id, code) {
     if (Number.isFinite(l.dropMm)) out = setLightDrop(out, id, l.dropMm);
   }
   return out;
+}
+
+// Colour temperature or beam of one light, or (`all`) of every light that offers it.
+export function setLightCct(L, id, cct, all = false) {
+  return { ...L, lights: L.lights.map((x) => {
+    const v = variantByCode(x.code)?.variant;
+    return (all || x.id === id) && v?.cct?.includes(cct) ? { ...x, cct } : x;
+  }) };
+}
+export function setLightBeam(L, id, beamDeg) {
+  return { ...L, lights: L.lights.map((x) => (x.id === id && beamChoices(variantByCode(x.code)?.variant).includes(beamDeg) ? { ...x, beamDeg } : x)) };
 }
 
 export function setLightFinish(L, id, finish) {
@@ -509,7 +529,7 @@ export function copyItem(L, ref) {
     const l = lightOf(L, ref.id);
     if (!l) return { layout: L, id: null };
     const r = addLight(L, l.track, l.code, l.finish);
-    const copy = { aim: l.aim, tiltDeg: l.tiltDeg, ...(Number.isFinite(l.dropMm) ? { dropMm: l.dropMm } : {}) };
+    const copy = { aim: l.aim, tiltDeg: l.tiltDeg, cct: l.cct, beamDeg: l.beamDeg, ...(Number.isFinite(l.dropMm) ? { dropMm: l.dropMm } : {}) };
     if (!r.id) return r;
     return { layout: spread({ ...r.layout, lights: r.layout.lights.map((x) => (x.id === r.id ? { ...x, ...copy } : x)) }, l.track, r.id), id: r.id };
   }

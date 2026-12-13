@@ -21,12 +21,12 @@ export function trackRows(L) {
     for (const l of ids.flatMap((id) => L.lights.filter((x) => x.track === id))) {
       const found = variantByCode(l.code);
       if (!found) continue;
-      const key = `${t.id}|${l.code}|${l.finish}|${Number.isFinite(l.dropMm) ? l.dropMm : ''}`;
+      const key = `${t.id}|${l.code}|${l.finish}|${Number.isFinite(l.dropMm) ? l.dropMm : ''}|${l.cct ?? ''}|${l.beamDeg ?? ''}`;
       if (!groups.has(key)) {
         const { family, variant } = found;
         groups.set(key, {
           key, track: l.track, code: variant.model, orderCode: variant.code, name: family.name, type: TYPES[family.type],
-          watts: variant.watts, finish: finishName(variant, l.finish), finishCode: l.finish, ids: [], qty: 0,
+          watts: variant.watts, cct: l.cct ?? null, beamDeg: l.beamDeg ?? null, finish: finishName(variant, l.finish), finishCode: l.finish, ids: [], qty: 0,
           drop: family.type === 'pendant' && Number.isFinite(variant.dropMm)
             ? { cm: Math.round(l.dropMm / 10), minCm: MIN_DROP_MM / 10, maxCm: variant.dropMm / 10 } : null,
         });
@@ -75,7 +75,7 @@ export function quoteText(L, url = '') {
     'Tracks and lights:',
     ...trackRows(L).flatMap((t) => [
       `- ${t.name} (${t.code})`,
-      ...(t.lights.length ? t.lights.map((x) => `  - ${x.qty} × ${x.name}, ${x.finish} [${x.code}${x.orderCode ? `, ${x.orderCode}` : ''}]${x.drop ? `, hangs down ${x.drop.cm} cm` : ''}`) : ['  - No lights yet']),
+      ...(t.lights.length ? t.lights.map((x) => `  - ${x.qty} × ${x.name}, ${x.watts} W, ${x.finish}${x.cct ? `, ${x.cct} K` : ''}${x.beamDeg ? `, ${x.beamDeg}° beam` : ''} [${x.code}${x.orderCode ? `, ${x.orderCode}` : ''}]${x.drop ? `, hangs down ${x.drop.cm} cm` : ''}`) : ['  - No lights yet']),
     ]),
     '',
     'Suggested parts list:',

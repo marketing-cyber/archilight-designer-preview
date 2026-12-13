@@ -17,8 +17,8 @@ export const FILTERS = [
 
 // Extra type words, so "spot", "hanging" or "wall washer" find their kind.
 const TYPE_WORDS = {
-  spot: 'spot spotlight spotlights adjustable', linear: 'linear bar line', pendant: 'pendant pendants hanging drop',
-  wallwasher: 'wall washer wallwasher', other: 'light',
+  spot: 'spot spotlight spotlights adjustable downlight downlights down track light', linear: 'linear bar line strip', pendant: 'pendant pendants hanging drop',
+  wallwasher: 'wall washer wallwasher wash', other: 'light downlight',
 };
 // Lower case, punctuation as spaces ("17.027A01000" -> "17 027a01000").
 export const norm = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -66,11 +66,19 @@ const wordHit = (e, w) => e.tokens.some((t) => t === w || (w.length >= 2 && /[a-
   || (w.length > 3 && w.endsWith('s') && t === w.slice(0, -1)))
   || (w.length >= 3 && /\d/.test(w) && e.codes.some((c) => c.includes(w)));
 const codeHit = (e, code) => code.length >= 3 && /\d/.test(code) && e.codes.some((c) => c.includes(code));
+// A colour temperature in the query ("3000K", "3000 k", "2700"): only families that come in it.
+const CCT_WORD = /^(2[2-9]\d\d|[3-5]\d\d\d|6[0-5]\d\d)k?$/;
 export function search(query, filter = 'all') {
-  const normalized = norm(query);
-  const words = normalized.split(' ').filter(Boolean);
+  let normalized = norm(query);
+  let words = normalized.split(' ').filter(Boolean);
+  const ccts = words.filter((w) => CCT_WORD.test(w)).map((w) => Number(w.replace('k', '')));
+  if (ccts.length) {
+    words = words.filter((w, i) => !CCT_WORD.test(w) && !(w === 'k' && CCT_WORD.test(words[i - 1] || '')));
+    normalized = words.join(' ');
+  }
   const types = FILTERS.find((f) => f.key === filter)?.types;
-  const pool = CATALOG.filter((e) => !types || types.includes(e.type));
+  const pool = CATALOG.filter((e) => (!types || types.includes(e.type)) && ccts.every((k) => e.family.variants.some((v) => v.cct?.includes(k))));
+  if (ccts.length && !words.length) return pool.sort((a, b) => ORDER.indexOf(a.type) - ORDER.indexOf(b.type) || a.family.page - b.family.page);
   let hits = pool.filter((e) => words.every((w) => wordHit(e, w)));
   const code = squash(query);
   if (!hits.length && code.length >= 3) hits = pool.filter((e) => codeHit(e, code));

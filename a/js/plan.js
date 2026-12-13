@@ -403,7 +403,7 @@ export function lightCard(sum, room) {
     : band === 'bright' ? 'Try fewer lights or a wider beam.' : '';
   // "90 lx · recommended 80 lx", "90 lx · target 80 lx · minimum 40 lx"
   const ref = sum.reference ? ` · ${sum.reference.charAt(0).toLowerCase()}${sum.reference.slice(1)}` : '';
-  return { band, headline, marker, evenness, advice, numbers: `${sum.lux} lx${ref}` };
+  return { band, headline, marker, evenness, advice, numbers: `${sum.lux} lx${ref}`, lux: sum.lux, target: sum.target ?? null };
 }
 
 // One short line for the customer, e.g. "About 85 lx, even light (recommended 80 lx for a living room)".

@@ -132,7 +132,52 @@ export function addTrack(L, { surface = 'ceiling', type = 'M7A', lengthMm = 2000
 // (fitTracks); one that cannot fit at all stays and rules.js flags it.
 export function resizeRoom(L, sizeM) {
   const r = emptyLayout(L.room.key, sizeM).room;
-  return fitTracks({ ...L, room: { ...L.room, length: r.length, width: r.width, height: r.height } }).layout;
+  const next = { ...L, room: { ...L.room, length: r.length, width: r.width, height: r.height } };
+  return fitTracks(placeRuns(next, L.room)).layout;
+}
+
+// After a size change: each ceiling track (a joined shape as one) keeps its place in the room, its
+// middle at the same share of the length and width, so a centred track stays centred. A shape too big
+// for the new ceiling is scaled down as a whole: its corners stay joined, its sides in 0.1 m steps (at
+// least 0.3 m). A shape with a curve is only moved; tracks on walls are left to fitTracks.
+function placeRuns(L, was) {
+  const C = CLEAR_WALL_MM, N = L.room;
+  if (N.length === was.length && N.width === was.width) return L;
+  let out = L;
+  for (const ids of runs(L)) {
+    const pieces = ids.map(id => out.tracks.find(t => t.id === id));
+    if (pieces.some(t => t.surface !== 'ceiling')) continue;
+    const curved = pieces.some(t => t.links.some(k => k.corner === 'curve'));
+    const seg = pieces.map(t => ({ t, a: { u: t.u, v: t.v }, b: { u: t.axis === 'u' ? t.u + t.lengthMm : t.u, v: t.axis === 'v' ? t.v + t.lengthMm : t.v } }));
+    const us = seg.flatMap(x => [x.a.u, x.b.u]), vs = seg.flatMap(x => [x.a.v, x.b.v]);
+    const u0 = Math.min(...us), v0 = Math.min(...vs), w = Math.max(...us) - u0, h = Math.max(...vs) - v0;
+    const roomU = N.length - 2 * C, roomV = N.width - 2 * C;
+    let k = curved ? 1 : Math.min(1, w ? roomU / w : 1, h ? roomV / h : 1);
+    // Not even 0.3 m sides would fit: left at its size (rules.js flags it).
+    if (k < 1 && pieces.some(t => Math.round((t.lengthMm * k) / LENGTH_STEP_MM) * LENGTH_STEP_MM < MIN_TRACK_MM)) k = 1;
+    const sc = x => (k === 1 ? x : Math.round((x * k) / LENGTH_STEP_MM) * LENGTH_STEP_MM);
+    const w2 = sc(w), h2 = sc(h);
+    // The middle at the same share of the room, then kept inside the clearances where it fits.
+    const place = (c, oldSize, newSize, span) => {
+      const want = Math.round((c / oldSize) * newSize - span / 2);
+      return span + 2 * C <= newSize ? clamp(want, C, newSize - C - span) : Math.round((newSize - span) / 2);
+    };
+    const nu0 = place(u0 + w / 2, was.length, N.length, w2), nv0 = place(v0 + h / 2, was.width, N.width, h2);
+    const moved = new Map(seg.map(({ t, a, b }) => {
+      const A = { u: nu0 + sc(a.u - u0), v: nv0 + sc(a.v - v0) }, B = { u: nu0 + sc(b.u - u0), v: nv0 + sc(b.v - v0) };
+      const len = Math.max(MIN_TRACK_MM, Math.abs(t.axis === 'u' ? B.u - A.u : B.v - A.v));
+      return [t.id, { ...t, u: A.u, v: A.v, lengthMm: len }];
+    }));
+    out = {
+      ...out,
+      tracks: out.tracks.map(t => moved.get(t.id) || t),
+      lights: pieces.reduce((ls, t) => {
+        const len = moved.get(t.id).lengthMm;
+        return len < t.lengthMm ? carryLights({ ...out, lights: ls }, t.id, t.lengthMm, len) : ls;
+      }, out.lights),
+    };
+  }
+  return out;
 }
 
 // Room point of a track end: x along the room length, y across, z height from the floor.
@@ -346,6 +391,12 @@ function gaps(trackLen, others) {
   return out.filter(g => g.end > g.start);
 }
 
+// A light's colour temperature (K) and beam (°): its own when the model offers it, else 3000 K (or the
+// model's first) and the model's standard beam. The catalogue lists both per model (cct, beamOptionsDeg).
+export const lightCct = (l, v) => (v?.cct?.includes(l?.cct) ? l.cct : v?.cct?.includes(3000) ? 3000 : v?.cct?.[0] ?? null);
+export const lightBeam = (l, v) => (v?.beamOptionsDeg?.includes(l?.beamDeg) ? l.beamDeg : v?.beamDeg ?? v?.beamOptionsDeg?.[0] ?? null);
+export const beamChoices = (v) => [...new Set([v?.beamDeg, ...(v?.beamOptionsDeg ?? [])].filter(Number.isFinite))].sort((a, b) => a - b);
+
 export function addLight(L, trackId, code, finish) {
   const found = variantByCode(code);
   const track = L.tracks.find(t => t.id === trackId);
@@ -359,6 +410,8 @@ export function addLight(L, trackId, code, finish) {
   const id = nextId(L.lights, 'l');
   const light = { id, track: trackId, offsetMm: start + len / 2, family: found.family.id, code,
     finish: finish ?? found.variant.finishes[0].code, aim: 'down', tiltDeg: 0 };
+  light.cct = lightCct(null, found.variant);
+  light.beamDeg = lightBeam(null, found.variant);
   if (isPendant(found)) light.dropMm = defaultDrop(L, track, found.variant);
   return { layout: { ...L, lights: [...L.lights, light] }, id };
 }
@@ -584,7 +637,7 @@ export function encodeLayout(L) {
     t: L.tracks.map(t => [t.id, t.surface, t.type, t.finish, t.u, t.v, t.axis, t.lengthMm, t.dropMm,
       t.links.map(k => (k.corner === 'curve' ? [k.to, k.end, k.corner, k.curve, k.turn, k.toEnd] : [k.to, k.end, k.corner])),
       ...(t.stand ? [[t.stand.model, t.stand.y]] : [])]),
-    l: L.lights.map(l => [l.id, l.track, l.offsetMm, l.code, l.finish, l.aim, l.tiltDeg, l.dropMm ?? null]),
+    l: L.lights.map(l => [l.id, l.track, l.offsetMm, l.code, l.finish, l.aim, l.tiltDeg, l.dropMm ?? null, l.cct ?? null, l.beamDeg ?? null]),
   }));
 }
 
@@ -638,7 +691,7 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
   }
   const lights = [];
   for (const l of p.l) {
-    const [id, track, offsetMm, code, finish, aim, tiltDeg, dropMm] = Array.isArray(l) ? l : [];
+    const [id, track, offsetMm, code, finish, aim, tiltDeg, dropMm, cct, beamDeg] = Array.isArray(l) ? l : [];
     const found = variantByCode(code);
     if (typeof id !== 'string' || !ids.has(track) || !found || !ok(offsetMm) || lights.some(x => x.id === id)) {
       dropped = true; continue;
@@ -648,6 +701,8 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
     const light = { id, track, offsetMm, family: found.family.id, code,
       finish: finishOk ? finish : found.variant.finishes[0].code,
       aim: aim === 'wall' ? 'wall' : 'down', tiltDeg: ok(tiltDeg) ? tiltDeg : 0 };
+    light.cct = lightCct({ cct }, found.variant);
+    light.beamDeg = lightBeam({ beamDeg }, found.variant);
     if (isPendant(found)) {
       // A link without drops (older core links) takes the default quietly; a bad one is fixed with a notice.
       const v = found.variant;

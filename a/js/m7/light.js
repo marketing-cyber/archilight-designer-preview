@@ -16,7 +16,7 @@ export function fixturesForCalc(L) {
    const below=t.surface==='ceiling' && profile.mounting!=='recessed'?profile.profile.h:0;
    return [{id:l.id,x:(a.x+(b.x-a.x)*f)/1000,y:(a.y+(b.y-a.y)*f)/1000,
      z:(a.z+(b.z-a.z)*f-below-lightHeightMm(l,found))/1000,
-     lm:lumensOf(found.variant),beam:found.variant.beamDeg??found.variant.beamRangeDeg?.[0]??110,
+     lm:lumensOf(found.variant),beam:l.beamDeg??found.variant.beamDeg??found.variant.beamRangeDeg?.[0]??110,
      aim:l.aim,tiltDeg:l.tiltDeg,estimate:true}];
  });
 }
