@@ -922,7 +922,7 @@ body { background: var(--white); }
 .item-close { display: grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--ink); border-radius: 50%; background: var(--white); cursor: pointer; }
 .item-close:hover { background: var(--ink); color: #fff; }
 .item-heading { margin: 0; text-align: center; font: 600 var(--fs-block)/1.2 var(--f-body); color: var(--c-title); }
-.item-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 20px; padding: 20px var(--gutter) 28px; }
+.item-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 20px; padding: 20px 24px 28px; }
 .item-gallery { display: grid; gap: 8px; }
 .item-pic { aspect-ratio: 1 / 1; background: #f2f2f2; overflow: hidden; }
 .item-pic img { display: block; width: 100%; height: 100%; object-fit: contain; padding: 6%; }
@@ -967,7 +967,7 @@ body { background: var(--white); }
 .stage-tools .tool-panel .curve-cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
 /* Room: a third tab beside Add and List (was a sheet over the picture). */
-#pane-room { padding: 18px var(--gutter) 28px; }
+#pane-room { padding: 20px 24px 28px; }
 #pane-room .room-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #pane-room .room-size-row { margin-top: 14px; }
 .room-ask { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--ink); background: var(--white); }
@@ -1224,3 +1224,51 @@ body { background: var(--white); }
   .stepper output { min-width: 28px; text-align: center; }
 }
 .search-note { margin: 0 0 12px; padding: 8px 12px; background: var(--paper); border-left: 2px solid var(--select); font-size: var(--fs-meta); color: var(--c-title); line-height: 1.45; }
+/* Aim: your angle (tilt and turn), with a small dial seen from above. */
+.aim-chips { flex-wrap: wrap; }
+.pan-row { display: grid; grid-template-columns: 48px 40px 1fr 40px; gap: 8px; align-items: center; margin-top: 10px; }
+.pan-row .tilt { margin: 0; }
+.pan-dial { width: 48px; height: 48px; }
+.pan-dial circle { fill: none; stroke: currentColor; stroke-width: 1.5; opacity: .5; }
+.pan-dial path { stroke: currentColor; stroke-width: 2; }
+.pan-dial line { stroke: var(--select); stroke-width: 3; stroke-linecap: round; }
+.pan-dial .hub { fill: var(--select); stroke: none; opacity: 1; }
+.pan-row .step-button { width: 40px; height: 40px; }
+.stage-tools .pan-row { color: #e6e6e6; }
+.stage-tools .pan-row .step-button { background: #2a2a2a; color: #e6e6e6; border-color: #3a3a3a; }
+.aim-grid { display: grid; grid-template-columns: 40px 40px minmax(0, 1fr) 40px 44px; gap: 8px; align-items: center; margin-top: 12px; }
+.aim-grid input[type="range"] { width: 100%; accent-color: var(--select); }
+.aim-name { font-size: 13px; }
+.aim-value { font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.aim-grid .step-button { width: 40px; height: 40px; }
+.aim-note { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; font-size: 12px; opacity: .8; }
+.stage-tools .aim-grid { color: #e6e6e6; }
+.stage-tools .aim-grid .step-button { background: #2a2a2a; color: #e6e6e6; border-color: #3a3a3a; }
+.stage-tools .aim-note { color: #bdbdbd; }
+
+/* Design pass: the stage's top row (light chip, hint, zoom) on one line, 16 px in, all 44 px high. */
+@media (min-width: 761px) {
+  .stage-hint { margin: 16px; min-height: 44px; padding: 11px 16px; line-height: 20px; }
+}
+@media (max-width: 760px) {
+  /* Every tool on one row (a light has seven). */
+  .stage-tools .tools-row:not(.grow-keys) { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+  .stage-tools .tool { font-size: 10.5px; }
+  .stage-tools .tool .ui-icon { width: 20px; height: 20px; }
+}
+/* List: the finish dot sits on the first line when the details wrap. */
+.row-meta { align-items: flex-start; }
+.row-meta .swatch.dot { flex: none; margin-top: calc((1.4em - 10px) / 2); }
+.row-meta > span { line-height: 1.4; }
+@media (max-width: 599px) {
+  /* No empty strip under the room when there is no hint. */
+  .stage-hint.is-empty { display: none; }
+}
+/* Room size: the box runs the width of the room cards, the (i) at the end. */
+#pane-room .room-size-row > details { flex: 1; min-width: 0; }
+@media (min-width: 761px) {
+  /* The room change question stays at the foot of the panel, never below the fold. */
+  .room-ask:not(:empty) { position: sticky; bottom: 12px; z-index: 5; box-shadow: 0 10px 32px rgb(0 0 0 / .18); }
+}
+/* A question on screen (room change) wins over a passing toast. */
+body:has(.room-ask:not(:empty)) .toast { display: none; }

@@ -637,7 +637,7 @@ export function encodeLayout(L) {
     t: L.tracks.map(t => [t.id, t.surface, t.type, t.finish, t.u, t.v, t.axis, t.lengthMm, t.dropMm,
       t.links.map(k => (k.corner === 'curve' ? [k.to, k.end, k.corner, k.curve, k.turn, k.toEnd] : [k.to, k.end, k.corner])),
       ...(t.stand ? [[t.stand.model, t.stand.y]] : [])]),
-    l: L.lights.map(l => [l.id, l.track, l.offsetMm, l.code, l.finish, l.aim, l.tiltDeg, l.dropMm ?? null, l.cct ?? null, l.beamDeg ?? null]),
+    l: L.lights.map(l => [l.id, l.track, l.offsetMm, l.code, l.finish, l.aim, l.tiltDeg, l.dropMm ?? null, l.cct ?? null, l.beamDeg ?? null, l.panDeg ?? null]),
   }));
 }
 
@@ -691,7 +691,7 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
   }
   const lights = [];
   for (const l of p.l) {
-    const [id, track, offsetMm, code, finish, aim, tiltDeg, dropMm, cct, beamDeg] = Array.isArray(l) ? l : [];
+    const [id, track, offsetMm, code, finish, aim, tiltDeg, dropMm, cct, beamDeg, panDeg] = Array.isArray(l) ? l : [];
     const found = variantByCode(code);
     if (typeof id !== 'string' || !ids.has(track) || !found || !ok(offsetMm) || lights.some(x => x.id === id)) {
       dropped = true; continue;
@@ -700,7 +700,8 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
     if (!finishOk) dropped = true;
     const light = { id, track, offsetMm, family: found.family.id, code,
       finish: finishOk ? finish : found.variant.finishes[0].code,
-      aim: aim === 'wall' ? 'wall' : 'down', tiltDeg: ok(tiltDeg) ? tiltDeg : 0 };
+      aim: ['wall', 'free'].includes(aim) ? aim : 'down', tiltDeg: ok(tiltDeg) ? tiltDeg : 0 };
+    if (ok(panDeg)) light.panDeg = ((panDeg % 360) + 360) % 360;
     light.cct = lightCct({ cct }, found.variant);
     light.beamDeg = lightBeam({ beamDeg }, found.variant);
     if (isPendant(found)) {

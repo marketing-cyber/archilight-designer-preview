@@ -195,7 +195,7 @@ function removeRow(key) {
 function render() { keepFocus(() => { renderSpace(); renderShop(); }); renderStage(); }
 
 // Rendering replaces controls: give focus back to the same control, found by its data-* identity.
-const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight', 'lightModel', 'series', 'lightAim', 'swap', 'itemPic', 'roomGo', 'how', 'seriesColour', 'fcode', 'leg', 'legDir', 'legInput', 'lightCct', 'lightBeam', 'cctAll'];
+const FOCUS_KEYS = ['cat', 'tab', 'room', 'filter', 'entry', 'page', 'remove', 'step', 'row', 'finish', 'action', 'field', 'track', 'place', 'light', 'marker', 'tool', 'grow', 'lightFinish', 'addType', 'addFinish', 'addShape', 'mount', 'pop', 'roomStep', 'id', 'addStand', 'standBase', 'standHeight', 'lightModel', 'series', 'lightAim', 'swap', 'itemPic', 'roomGo', 'how', 'seriesColour', 'fcode', 'leg', 'legDir', 'legInput', 'lightCct', 'lightBeam', 'cctAll', 'panStep'];
 function keepFocus(fn) {
   const el = document.activeElement;
   const scope = el && el !== document.body && el.closest('#shop, #stage-editor, #stage-tools');
@@ -371,7 +371,7 @@ function mountCards(chosen, attrs, label, id, whyNot = () => null) {
 // its total length, its colour.
 // A track's head in the List: its number, name, how it is fitted and how long (tap to pick it).
 const MOUNT_WORD = Object.fromEntries(MOUNT_CARDS.map((c) => [c.type, c.name]));
-const trackChip = (r, t, sel) => `<button type="button" class="track-chip" data-track="${r.id}" data-action="select-track" aria-pressed="${sel}" aria-label="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}" title="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}"><span class="track-no" aria-hidden="true">${T.runNo(app.state, r.id)}</span><span class="track-title"><b>${esc(trackNo(app.state, r.id))}</b><small>${esc(isStand(t) ? 'Floor lamp' : MOUNT_WORD[t.type] || 'Track')} · ${metres(r.lengthMm)} m${app.state.tracks.some((x) => r.pieces.includes(x.id) && x.links.some((k) => k.corner === 'curve')) ? ' · curved' : ''}</small></span></button>`;
+const trackChip = (r, t, sel) => `<button type="button" class="track-chip" data-track="${r.id}" data-action="select-track" aria-pressed="${sel}" aria-label="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}" title="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}"><span class="track-no" aria-hidden="true">${T.runNo(app.state, r.id)}</span><span class="track-title"><b>${esc(trackNo(app.state, r.id))}</b><small>${esc(isStand(t) ? 'Floor lamp' : T.mountOf(t.type).word)}${t.surface && t.surface !== 'ceiling' && !isStand(t) ? ' on a wall' : ''} · ${metres(r.lengthMm)} m${app.state.tracks.some((x) => r.pieces.includes(x.id) && x.links.some((k) => k.corner === 'curve')) ? ' · curved' : ''}</small></span></button>`;
 
 const ICON = { prev: icon('prev'), next: icon('next'), check: icon('check') };
 // Simple drawings per light type: only if a catalogue photo is missing (js/m7/photos.js).
@@ -617,9 +617,20 @@ function beamPicks(l, v) {
 }
 
 // The bar's Aim panel: straight down or towards the wall, and how far it tilts.
+// Aim: three ways, then the tilt (towards the wall or your angle) and, for your angle, the turn:
+// a small dial seen from above and turn left / right by 15°, or the slider.
+function aimControls(l) {
+  const pan = Number.isFinite(l.panDeg) ? l.panDeg : 0, r = (pan * Math.PI) / 180;
+  const dial = `<svg class="pan-dial" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="20"/><path d="M24 4v4"/><line x1="24" y1="24" x2="${(24 + Math.sin(r) * 17).toFixed(1)}" y2="${(24 - Math.cos(r) * 17).toFixed(1)}"/><circle class="hub" cx="24" cy="24" r="3"/></svg>`;
+  // One grid for both sliders: name | (turn left) | slider | (turn right) | value, so they line up.
+  const tilt = `<span class="aim-name">Tilt</span><span></span><input type="range" name="light-tilt" data-light="${l.id}" min="5" max="90" step="5" value="${l.tiltDeg}" aria-label="Tilt"><span></span><output class="aim-value">${l.tiltDeg}°</output>`;
+  const turn = `<span class="aim-name">Turn</span><button type="button" class="step-button" data-light="${l.id}" data-pan-step="-15" aria-label="Turn left 15°" title="Turn left 15°" data-tip>${toolSvg('turn-left')}</button><input type="range" name="light-pan" data-light="${l.id}" min="0" max="345" step="15" value="${pan}" aria-label="Turn"><button type="button" class="step-button" data-light="${l.id}" data-pan-step="15" aria-label="Turn right 15°" title="Turn right 15°" data-tip>${toolSvg('turn')}</button><output class="aim-value">${pan}°</output>`;
+  return `<div class="chips aim-chips">${T.AIMS.map(([k, n]) => `<button type="button" class="chip" data-light="${l.id}" data-light-aim="${k}" aria-pressed="${l.aim === k}">${esc(n)}</button>`).join('')}</div>
+    ${l.aim !== 'down' ? `<div class="aim-grid">${tilt}${l.aim === 'free' ? turn : ''}</div>` : ''}
+    ${l.aim === 'free' ? `<p class="aim-note">${dial}<span>Seen from above: 0° points to the back wall.</span></p>` : ''}`;
+}
 function aimPanel(l) {
-  return `<div class="tool-panel aim-panel" role="group" aria-label="Aim"><div class="chips">${T.AIMS.map(([k, n]) => `<button type="button" class="chip" data-light="${l.id}" data-light-aim="${k}" aria-pressed="${l.aim === k}">${esc(n)}</button>`).join('')}</div>
-    ${l.aim === 'wall' ? `<label class="tilt">Tilt <output>${l.tiltDeg}°</output><input type="range" name="light-tilt" data-light="${l.id}" min="5" max="90" step="5" value="${l.tiltDeg}"></label>` : ''}</div>`;
+  return `<div class="tool-panel aim-panel" role="group" aria-label="Aim">${aimControls(l)}</div>`;
 }
 
 function renderEditor() {
@@ -638,6 +649,7 @@ function renderEditor() {
 
 const TOOL_ICON = {
   turn: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
+  'turn-left': '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>',
   colour: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/>',
   remove: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
@@ -964,7 +976,7 @@ function renderItem() {
   const at = Math.min(app.itemPic || 0, pics.length - 1);
   const ccts = v.cct?.length ? `${Math.min(...v.cct)}–${Math.max(...v.cct)} K` : '';
   const beamNow = lightBeam(l, v), cctNow = lightCct(l, v);
-  const facts = [C.TYPES[fam.type], `${v.watts} W`, beamNow ? `beam ${beamNow}°` : null, cctNow ? `${cctNow} K` : ccts || null, fam.type === 'linear' ? `${v.lengthMm / 10} cm long` : null].filter(Boolean).join(' · ');
+  const facts = [C.TYPES[fam.type], `${v.watts} W`, beamNow ? `beam ${beamNow}°` : null, cctNow ? `${cctNow} K` : ccts || null, fam.type === 'linear' ? `${v.lengthMm / 10} cm long` : null].filter(Boolean);
   const aimable = T.isAdjustable(l) && t?.surface === 'ceiling';
   const similar = C.search('', fam.type === 'wallwasher' ? 'wallwasher' : fam.type).filter((e) => e.id !== fam.id && e.code
     && (isStand(t) ? fitsStand(e.family) : e.family.compat.includes(t.type)) && (e.type !== 'pendant' || t.surface === 'ceiling'));
@@ -973,15 +985,14 @@ function renderItem() {
     <div class="item-body">
       <div class="item-gallery"><div class="item-pic">${pics[at]}</div>
         ${pics.length > 1 ? `<div class="item-thumbs" role="group" aria-label="Pictures">${pics.map((p, i) => `<button type="button" class="item-thumb" data-item-pic="${i}" aria-pressed="${i === at}" aria-label="Picture ${i + 1}">${p}</button>`).join('')}</div>` : ''}</div>
-      <div class="item-facts"><h3 class="item-name">${esc(fam.name)}</h3><p class="item-line">${esc(facts)}</p>
+      <div class="item-facts"><h3 class="item-name">${esc(fam.name)}</h3><p class="item-line">${facts.map((x) => `<span class="nowrap">${esc(x)}</span>`).join(' · ')}</p>
         <p class="item-line">${esc(finish || '')}</p>
         <p class="item-code">Model ${esc(v.model)}<br>Order code <b>${esc(v.code || 'to be confirmed by Archilight')}</b></p>
         <p class="item-where">On ${esc(trackNo(L, t.id))}</p></div>
       <div class="item-picks">${variantPicks(l, found, modelLabel)}
         ${(v.cct || []).length > 1 ? `<div class="pick-label"><span>Colour temperature</span></div>${warmthPicks(l, v)}` : ''}
         ${beamChoices(v).length > 1 ? `<div class="pick-label"><span>Beam</span></div>${beamPicks(l, v)}` : ''}
-        ${aimable ? `<div class="pick-label"><span>Aim</span></div><div class="chips">${T.AIMS.map(([k, n]) => `<button type="button" class="chip" data-light="${l.id}" data-light-aim="${k}" aria-pressed="${l.aim === k}">${esc(n)}</button>`).join('')}</div>
-          ${l.aim === 'wall' ? `<label class="tilt">Tilt <output>${l.tiltDeg}°</output><input type="range" name="light-tilt" data-light="${l.id}" min="5" max="90" step="5" value="${l.tiltDeg}"></label>` : ''}` : ''}</div>
+        ${aimable ? `<div class="pick-label"><span>Aim</span></div><div class="aim-panel">${aimControls(l)}</div>` : ''}</div>
       ${similar.length ? `<div class="item-similar"><h3 class="item-sub">${icon('swap')}<span>Swap with similar</span></h3>
         <div class="card-grid">${similar.map((e) => `<button type="button" class="result" data-swap="${esc(e.id)}" data-light="${l.id}" aria-label="${esc(`Swap for ${e.name}`)}"><span class="result-photo">${pic(e.model, null, e.type, true)}</span><span class="result-text"><span class="result-name">${esc(e.name)}</span><small>${wattRange(e.watts)}</small></span></button>`).join('')}</div></div>` : ''}
     </div>`;
@@ -1421,6 +1432,7 @@ function onClick(e) {
   if (d.addStand) return addFloorLamp();
   if (d.lightModel && d.light) return changeModel(d.light, d.lightModel);
   if (d.lightAim && d.light) return commit(T.setAim(app.state, d.light, d.lightAim));
+  if (d.panStep && d.light) { const l = app.state.lights.find((x) => x.id === d.light); return commit(T.setAim(app.state, d.light, 'free', l?.tiltDeg, (l?.panDeg || 0) + Number(d.panStep))); }
   if (d.lightCct && d.light) return commit(T.setLightCct(app.state, d.light, Number(d.lightCct)));
   if (d.cctAll && d.light) { commit(T.setLightCct(app.state, d.light, Number(d.cctAll), true)); return toast(`Every light that comes in ${d.cctAll} K is now ${d.cctAll} K.`, { see: false }); }
   if (d.lightBeam && d.light) return commit(T.setLightBeam(app.state, d.light, Number(d.lightBeam)));
@@ -1493,7 +1505,9 @@ function onChange(e) {
     if (t.name === 'light-model') return t.value ? changeModel(d.light, t.value) : render();
     if (t.name === 'light-finish') return commit(T.setLightFinish(L, d.light, t.value));
     if (t.name === 'light-aim') return commit(T.setAim(L, d.light, t.value));
-    if (t.name === 'light-tilt') return commit(T.setAim(L, d.light, 'wall', Number(t.value)));
+    const lt = L.lights.find((x) => x.id === d.light);
+    if (t.name === 'light-tilt') return commit(T.setAim(L, d.light, lt?.aim === 'free' ? 'free' : 'wall', Number(t.value)));
+    if (t.name === 'light-pan') return commit(T.setAim(L, d.light, 'free', lt?.tiltDeg, Number(t.value)));
   }
   if (d.legInput) return t.value === '' ? render() : setLeg(d.legInput, Number(t.value) * 1000);
   if (d.track && d.place) {

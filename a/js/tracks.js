@@ -396,7 +396,7 @@ export function stepLights(L, row, delta) {
   const last = L.lights.find((l) => l.id === lastId);
   const r = addLight(L, row.track, row.orderCode, row.finishCode);
   if (!r.id) return r;
-  const copy = { aim: last.aim, tiltDeg: last.tiltDeg, ...(Number.isFinite(last.dropMm) ? { dropMm: last.dropMm } : {}) };
+  const copy = { aim: last.aim, tiltDeg: last.tiltDeg, cct: last.cct, beamDeg: last.beamDeg, ...(Number.isFinite(last.panDeg) ? { panDeg: last.panDeg } : {}), ...(Number.isFinite(last.dropMm) ? { dropMm: last.dropMm } : {}) };
   return { layout: spread({ ...r.layout, lights: r.layout.lights.map((l) => (l.id === r.id ? { ...l, ...copy } : l)) }, row.track, r.id), id: r.id };
 }
 
@@ -412,17 +412,23 @@ export function dragLight(L, id, offsetMm) {
 
 const lightOf = (L, id) => L.lights.find((l) => l.id === id);
 
-// Aim (adjustable lights only): straight down, or tilted towards the nearer wall by tiltDeg.
-export const AIMS = [['down', 'Straight down'], ['wall', 'Towards the wall']];
+// Aim (adjustable lights only): straight down; tilted towards the nearer wall by tiltDeg; or the
+// customer's own angle ('free'): tilted by tiltDeg and turned to panDeg on the plan (0 = towards the
+// back wall, clockwise seen from above, 15° steps).
+export const AIMS = [['down', 'Straight down'], ['wall', 'Towards the wall'], ['free', 'Your angle']];
 export const DEFAULT_TILT = 30;
 export const isAdjustable = (light) => Boolean(light && variantByCode(light.code)?.family.adjustable);
-export function setAim(L, id, aim, tiltDeg) {
+const normPan = (p) => ((Math.round(p / 15) * 15) % 360 + 360) % 360;
+export function setAim(L, id, aim, tiltDeg, panDeg) {
   const l = lightOf(L, id);
   if (!isAdjustable(l) || !AIMS.some(([k]) => k === aim)) return L;
   const t = Number(tiltDeg);
   const tilt = aim === 'down' ? 0
     : Math.min(90, Math.max(5, Math.round((Number.isFinite(t) && t > 0 ? t : (l.tiltDeg || DEFAULT_TILT)) / 5) * 5));
-  return { ...L, lights: L.lights.map((x) => (x.id === id ? { ...x, aim, tiltDeg: tilt } : x)) };
+  // Your angle starts where the light points now (towards the wall), so nothing jumps.
+  const now = aimDir(L, { ...l, aim: l.aim === 'down' ? 'wall' : l.aim, tiltDeg: tilt });
+  const pan = aim !== 'free' ? l.panDeg : normPan(Number.isFinite(Number(panDeg)) && panDeg !== undefined ? Number(panDeg) : Number.isFinite(l.panDeg) && l.aim === 'free' ? l.panDeg : (Math.atan2(now.x, -now.y) * 180) / Math.PI);
+  return { ...L, lights: L.lights.map((x) => (x.id === id ? { ...x, aim, tiltDeg: tilt, ...(Number.isFinite(pan) ? { panDeg: pan } : {}) } : x)) };
 }
 
 // Another model of the same family (only models with an order code): finish kept when it has it,
@@ -437,7 +443,7 @@ export function swapLight(L, id, familyId) {
   if (!l || !v || fam.id === l.family) return L;
   const light = { id: l.id, track: l.track, offsetMm: l.offsetMm, family: fam.id, code: v.code,
     finish: v.finishes.some((f) => f.code === l.finish) ? l.finish : finishLike(L.tracks.find((x) => x.id === l.track), v) ?? v.finishes[0].code,
-    aim: fam.adjustable ? l.aim : 'down', tiltDeg: fam.adjustable ? l.tiltDeg : 0, cct: lightCct(l, v), beamDeg: lightBeam(null, v) };
+    aim: fam.adjustable ? l.aim : 'down', tiltDeg: fam.adjustable ? l.tiltDeg : 0, ...(fam.adjustable && Number.isFinite(l.panDeg) ? { panDeg: l.panDeg } : {}), cct: lightCct(l, v), beamDeg: lightBeam(null, v) };
   if (fam.type === 'pendant' && Number.isFinite(v.dropMm)) light.dropMm = defaultDrop(L, L.tracks.find((x) => x.id === l.track), v);
   return { ...L, lights: L.lights.map((x) => (x.id === id ? light : x)) };
 }
@@ -500,9 +506,13 @@ export function aimDir(L, light) {
     const n = isStand(t) ? { ...standFacing(L, t), z: 0 } : INWARD[t.surface], k = Math.SQRT1_2;
     return { x: n.x * k, y: n.y * k, z: -k };
   }
-  if (!isAdjustable(light) || light.aim !== 'wall' || !light.tiltDeg) return { x: 0, y: 0, z: -1 };
-  const p = lightPoint(L, light);
+  if (!isAdjustable(light) || !['wall', 'free'].includes(light.aim) || !light.tiltDeg) return { x: 0, y: 0, z: -1 };
   const a = (light.tiltDeg * Math.PI) / 180, s = Math.sin(a), c = Math.cos(a);
+  if (light.aim === 'free') {
+    const p = ((light.panDeg || 0) * Math.PI) / 180;
+    return { x: Math.sin(p) * s, y: -Math.cos(p) * s, z: -c };
+  }
+  const p = lightPoint(L, light);
   // Across a track along the room length (axis u) is y; across one along the width is x.
   if (t.axis === 'u') return { x: 0, y: p.y < L.room.width / 2 ? -s : s, z: -c };
   return { x: p.x < L.room.length / 2 ? -s : s, y: 0, z: -c };
@@ -529,7 +539,7 @@ export function copyItem(L, ref) {
     const l = lightOf(L, ref.id);
     if (!l) return { layout: L, id: null };
     const r = addLight(L, l.track, l.code, l.finish);
-    const copy = { aim: l.aim, tiltDeg: l.tiltDeg, cct: l.cct, beamDeg: l.beamDeg, ...(Number.isFinite(l.dropMm) ? { dropMm: l.dropMm } : {}) };
+    const copy = { aim: l.aim, tiltDeg: l.tiltDeg, cct: l.cct, beamDeg: l.beamDeg, ...(Number.isFinite(l.panDeg) ? { panDeg: l.panDeg } : {}), ...(Number.isFinite(l.dropMm) ? { dropMm: l.dropMm } : {}) };
     if (!r.id) return r;
     return { layout: spread({ ...r.layout, lights: r.layout.lights.map((x) => (x.id === r.id ? { ...x, ...copy } : x)) }, l.track, r.id), id: r.id };
   }
