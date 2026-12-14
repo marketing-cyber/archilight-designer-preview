@@ -32,16 +32,16 @@ const EXPOSURE_K = 3.5;    // exposure = EXPOSURE_K / target lux (3.5: a little 
 // Night is never black: a soft base fill, as if the room's own lights were dimmed low, so walls, floor
 // and furniture read clearly and the M7 light pools still stand out. Picture only: the light-level
 // estimate (calc.js) does not see these.
-const NIGHT_FILL = 0.18;   // hemisphere fill with the lights on at night, × target lux
+const NIGHT_FILL = 0.14;   // hemisphere fill with the lights on at night, × target lux
 const EMPTY_FILL = 0.33;    // no lights chosen yet (or no window): the room's own lights on, soft and even
 const OFF_FILL = 0.16;     // lights chosen but switched off: everything easy to see
-const NOWIN_FILL = 0.3;    // same, in a room with no window (a corridor): its far end must not sink into the dark
-const BOUNCE = 0.15;       // light bounced off walls and ceiling while the lights are on, × target lux
+const NOWIN_FILL = 0.21;    // same, in a room with no window (a corridor): its far end must not sink into the dark
+const BOUNCE = 0.148;       // light bounced off walls and ceiling while the lights are on, × target lux
 const BACKDROP = ['#ebebeb', '#d5d5d5']; // outside the room: light neutral grey, day and night
-const WHITE_BALANCE = 0.5; // 0 = raw black-body colour, 1 = white; eyes adapt, so 3000K reads warm, not orange
-const DAY_SKY = 1.03;        // daylight hemisphere, × target lux
-const DAY_SUN = 1.18;        // daylight directional, × target lux. With DAY_SKY: after DAY_ADAPT, clearly brighter than night
-const DAY_ADAPT = 2.2;      // by day the eye adapts: exposure ÷ this, so lamps read as on but not glaring
+const WHITE_BALANCE = 0.37; // 0 = raw black-body colour, 1 = white; eyes adapt, so 3000K reads warm, not orange
+const DAY_SKY = 1.24;        // daylight hemisphere, × target lux
+const DAY_SUN = 1.02;        // daylight directional, × target lux. With DAY_SKY: after DAY_ADAPT, clearly brighter than night
+const DAY_ADAPT = 2.02;      // by day the eye adapts: exposure ÷ this, so lamps read as on but not glaring
 const STONE_CAP = 0.55;    // alabaster: a soft glow that keeps its veining (it is lit through the stone, not a bare LED)
 const GLOW_CAP = 2.2;      // brightest glow, in display units after exposure (keeps a warm tint, not flat white)
 const MAX_DECOR_LIGHTS = 10; // beyond this, extra decorative fittings glow but cast no light (GPU limits)
@@ -505,15 +505,16 @@ export class View3D {
     if (this.input?.front === 'e') {
       // A corridor: a three-quarter view from its open end, a little to one side, looking down
       // its length; as close as it can be with the whole corridor in view (see camera.js).
-      const v = endView(L, W, H, Math.max(0.2, this.camera.aspect), this.camera.fov, verticalFill - 0.04);
+      const v = endView(L, W, H, Math.max(0.2, this.camera.aspect), this.camera.fov, verticalFill - 0.1, 0.72);
       target = new THREE.Vector3(...v.target);
       this.camera.position.set(...v.eye);
       dist = this.camera.position.distanceTo(target);
     } else {
       // Look slightly across the furniture. Centre the projected silhouette, including
       // the slab, so a narrow viewport doesn't cut off the nearer corner.
-      const yaw = Math.min(0.115, L / (8 * Math.max(W, H)));
-      const dir = new THREE.Vector3(yaw, 0.36 + Math.min(0.12, W / L * 0.09), 1).normalize();
+      const yaw = Math.min(0.172, L / (6 * Math.max(W, H)));
+      const slope = 0.235 + THREE.MathUtils.smoothstep(L, 5, 9) * 0.15;
+      const dir = new THREE.Vector3(yaw, slope + Math.min(0.12, W / L * 0.09), 1).normalize();
       const right = new THREE.Vector3(dir.z, 0, -dir.x).normalize();
       const up = dir.clone().cross(right);
       target = new THREE.Vector3(0, H / 2 - 0.06, 0);
@@ -613,6 +614,7 @@ export class View3D {
     s.position.copy(pos);
     s.target.position.copy(target);
     this.root.add(s, s.target);
+    return s;
   }
 
   // Glow strength for a lit surface of `lumens` spread over `area` m², capped so it keeps its colour.
@@ -694,6 +696,7 @@ export class View3D {
       const g = pieces.get(key)?.clone() || furnitureModel(f, inp.room, i + 1);
       if (repeat && !pieces.has(key)) pieces.set(key, g);
       g.userData.piece = f;
+      g.rotation.y = f.yaw || 0;
       g.position.copy(this.at(f.x, f.y, 0));
       this.staticRoot.add(g);
       if (f.kind !== 'rug') {
@@ -705,8 +708,31 @@ export class View3D {
       }
       g.traverse((o) => { if (o.userData.top) this.tops.push(o); if (o.isMesh && f.kind !== 'rug') o.castShadow = true; });
     });
-    this.staticRoot.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
     this.staticRoot.updateMatrixWorld(true);
+    // Batch the repeated parts of dining sets and workstations in room space.
+    // Keep original bounds and raycastable tops for measuring and placing items.
+    const batches = new Map();
+    for (const g of this.staticRoot.children) {
+      if (!g.userData.piece) continue;
+      g.traverse((m) => {
+        if (!m.isMesh || m.isInstancedMesh) return;
+        const key = m.geometry.id + '/' + m.material.id;
+        if (!batches.has(key)) batches.set(key, []);
+        batches.get(key).push(m);
+      });
+    }
+    for (const group of batches.values()) {
+      if (group.length < 2) continue;
+      const first = group[0];
+      const batch = new THREE.InstancedMesh(first.geometry, first.material, group.length);
+      group.forEach((m, i) => {
+        batch.setMatrixAt(i, m.matrixWorld);
+        m.visible = false;
+      });
+      batch.castShadow = first.castShadow;
+      this.staticRoot.add(batch);
+    }
+    this.staticRoot.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
   }
 
   // Hide each wall the camera is behind, so the room stays open like a model.
@@ -1161,9 +1187,37 @@ export class View3D {
       // Soften narrow, high-candela hot spots without changing the calculated lux.
       const beam = group[0].beam;
       const peak = peakCandela(lm, beam);
-      const knee = 10 * this.input.target;
+      const knee = 8 * this.input.target;
       const gain = 1 / Math.sqrt(1 + peak / knee);
-      this.spot(pos, pos.clone().add(dir), { lm, beam: Math.min(115, beam * 1.09) }, color, level * gain);
+      const spot = this.spot(pos, pos.clone().add(dir), { lm, beam: Math.min(115, beam * 1.1) }, color, level * gain);
+      // A single cached shadow resolves the primary pool on the floor, upholstery
+      // and joinery. Daylight uses its own map instead.
+      if (!this.light.day && i === 0) {
+        spot.castShadow = true;
+        spot.shadow.mapSize.setScalar(512);
+        spot.shadow.normalBias = 0.009;
+        spot.shadow.bias = -0.0004;
+      }
+    }
+
+    // A broad, warm return from the illuminated zone. Weight the centre by
+    // output and move it with the aim, keeping the fill away from the walls.
+    if (!this.light.day) {
+      const centre = new THREE.Vector3();
+      const { length, width, height } = this.input.room;
+      let flux = 0;
+      for (const src of sources) {
+        centre.addScaledVector(src.pos, src.lm).addScaledVector(src.dir, src.lm * height * 0.42);
+        flux += src.lm;
+      }
+      if (flux > 0) {
+        const reach = Math.min(4, height);
+        const bounce = new THREE.PointLight(color, Math.min(flux / 22, this.input.target * 0.78) * level);
+        centre.divideScalar(flux);
+        bounce.position.set(THREE.MathUtils.clamp(centre.x, -length * 0.35, length * 0.35),
+          height - reach * 0.12, THREE.MathUtils.clamp(centre.z, -width * 0.35, width * 0.35));
+        this.root.add(bounce);
+      }
     }
   }
 

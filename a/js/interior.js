@@ -13,41 +13,39 @@ const BASE = {
 export const PALETTE = { ...BASE };
 
 // Each room has its own interior style: floor, wall colours (with an accent on the back wall),
-// furniture colours and the backdrop behind the cut-away. `useStyle(room)` before building.
+// and furniture finishes. `useStyle(room)` before building.
 export const STYLES = {
-  // Modern, as real homes and fit-outs look now: warm-white walls, pale oak and stone floors,
-  // black and brushed-metal details, one quiet feature wall at most.
   living: {
-    name: 'Modern warm minimal', floor: { type: 'planks', color: '#c9a77f', plank: 0.2 }, accent: '#dcd6cc', backdrop: ['#3a3836', '#141312'],
-    palette: { plaster: '#f1eee8', skirting: '#f1eee8', walnut: '#3d3631', boucle: '#e6e1d8', clay: '#b59a7a', olive: '#7f8270' },
+    name: 'Limestone salon', floor: { type: 'planks', color: '#c9ad8b', plank: 0.24 }, accent: '#e9dfce',
+    palette: { plaster: '#f0eae0', walnut: '#644536', oak: '#b18b68', boucle: '#ede5d9', clay: '#ae6040', olive: '#77795b' },
   },
   kitchen: {
-    name: 'Modern monochrome', floor: { type: 'planks', color: '#cbb08c', plank: 0.2 }, backdrop: ['#2d3236', '#111416'],
-    palette: { plaster: '#f3f2ef', skirting: '#f3f2ef', oak: '#2b2a29', walnut: '#2b2a29', travertine: '#ecebe7', greige: '#e9e7e2', stone: '#d9d6d0' },
+    name: 'Smoked oak and quartzite', floor: { type: 'tiles', color: '#c5bbae', grout: '#a39b8e', size: 1.2 },
+    palette: { plaster: '#e6e1db', oak: '#77533a', walnut: '#493327', travertine: '#f1e8da', greige: '#45423d', stone: '#ada491' },
   },
   bedroom: {
-    name: 'Soft sage', floor: { type: 'planks', color: '#c6a47c', plank: 0.2 }, accent: '#c3c8b8', backdrop: ['#2e3530', '#121513'],
-    palette: { plaster: '#efede6', skirting: '#efede6', boucle: '#ece7dd', clay: '#c4a484', olive: '#8d9a7c', stone: '#d9cfbf', walnut: '#5a4536' },
+    name: 'Tea garden', floor: { type: 'planks', color: '#ceb18f', plank: 0.2 }, accent: '#a0aa96',
+    palette: { plaster: '#ece8dd', oak: '#be986c', boucle: '#ede6d7', clay: '#78836a', olive: '#394c43', stone: '#c7b79d', walnut: '#67513d' },
   },
   dining: {
-    name: 'Warm contemporary', floor: { type: 'herringbone', color: '#b98e66' }, accent: '#8e8a84', backdrop: ['#2b2620', '#0f0d0b'],
-    palette: { plaster: '#eeebe5', skirting: '#eeebe5', walnut: '#3a2c22', oak: '#a97f58', olive: '#6b7657', boucle: '#e2dbcf', clay: '#a8774f' },
+    name: 'Oxblood and walnut', floor: { type: 'herringbone', color: '#b18b67' }, accent: '#915a4d',
+    palette: { plaster: '#e7dbcb', walnut: '#603e30', oak: '#744a33', olive: '#777556', boucle: '#d9c6aa', clay: '#e7d5ba' },
   },
   office: {
-    name: 'Bright workplace', floor: { type: 'carpet', color: '#8d8c89' }, accent: '#e3e3e0', backdrop: ['#2b3238', '#111417'],
-    palette: { plaster: '#f4f4f2', skirting: '#f4f4f2', oak: '#d8c4a5', olive: '#5d6166' },
+    name: 'Design studio', floor: { type: 'carpet', color: '#9b9e98' }, accent: '#77908b',
+    palette: { plaster: '#ebece6', oak: '#dbc39d', walnut: '#365354', olive: '#406260', clay: '#c77446' },
   },
   retail: {
-    name: 'Gallery concrete', floor: { type: 'concrete', color: '#b3b0aa' }, accent: '#e8e4de', backdrop: ['#2f2f2e', '#121212'],
-    palette: { plaster: '#f3f2ef', skirting: '#d9d6d1', travertine: '#f0ede8', oak: '#c9ab84' },
+    name: 'Ceramic gallery', floor: { type: 'concrete', color: '#c8c4bb' }, accent: '#e7ddcf',
+    palette: { plaster: '#f3efe8', travertine: '#e9dbca', oak: '#c2a37c', walnut: '#453733', clay: '#a14f30', olive: '#45473e' },
   },
   hospitality: {
-    name: 'Modern café', floor: { type: 'concrete', color: '#a9a49c' }, accent: '#33403a', backdrop: ['#36291f', '#140f0b'],
-    palette: { plaster: '#efebe4', skirting: '#e3ddd3', oak: '#b88d62', walnut: '#3b2f26', olive: '#6f7a63' },
+    name: 'Brass and laurel', floor: { type: 'herringbone', color: '#946b4d' }, accent: '#476159',
+    palette: { plaster: '#d2be9f', oak: '#925a39', walnut: '#543527', olive: '#54654f', clay: '#b0623e', travertine: '#e6d0ad' },
   },
   corridor: {
-    name: 'Hotel stone', floor: { type: 'tiles', color: '#d3cdc3', grout: '#c4bdb2', size: 0.6 }, accent: '#d8d2c8', backdrop: ['#262b33', '#0e1013'],
-    palette: { plaster: '#f0ede7', walnut: '#4a3a2e' },
+    name: 'Bronze threshold', floor: { type: 'tiles', color: '#bdb2a1', grout: '#918471', size: 1.2 }, accent: '#c7b499',
+    palette: { plaster: '#ded6c9', walnut: '#614333', boucle: '#556160', clay: '#ae7648' },
   },
 };
 let style = STYLES.living;
@@ -101,7 +99,7 @@ function speckle(g, w, h, seed, amount, count) {
   }
 }
 
-// Floors: one texture covers 2.4 m (1024 px). Planks run along x; herringbone, tiles, polished
+// Floors: one texture covers 2.4 m (512 px). Planks run along x; herringbone, tiles, polished
 // concrete and carpet for the other styles.
 function woodLines(g, r, x, y, len, row, vertical = false) {
   for (let k = 0; k < 22; k++) {
@@ -116,7 +114,7 @@ function woodLines(g, r, x, y, len, row, vertical = false) {
 }
 
 export function floorTexture(f = { type: 'planks', color: BASE.oak, plank: 0.18 }) {
-  return canvasTexture(`floor-${JSON.stringify(f)}`, [1024, 1024], (g, w, h) => {
+  return canvasTexture(`floor-${JSON.stringify(f)}`, [512, 512], (g, w, h) => {
     const r = rng(7);
     const px = w / 2.4;
     if (f.type === 'planks') {
@@ -131,21 +129,23 @@ export function floorTexture(f = { type: 'planks', color: BASE.oak, plank: 0.18 
           g.fillRect(x, y, len, row);
           woodLines(g, r, x, y, len, row);
           g.fillStyle = 'rgba(40,25,15,0.45)';
-          g.fillRect(x, y, 1.5, row);
+          g.fillRect(x, y, 0.8, row);
           x += len;
         }
         g.fillStyle = 'rgba(40,25,15,0.35)';
-        g.fillRect(0, y, w, 1.2);
+        g.fillRect(0, y, w, 0.75);
       }
     } else if (f.type === 'herringbone') {
       // Staircases of an L × B plank pair, repeated every (L, −L): an exact herringbone tiling.
+      g.fillStyle = f.color;
+      g.fillRect(0, 0, w, h);
       const B = w / 20, L = 5 * B; // 0.12 × 0.6 m planks; the pattern repeats every 10 B, so it tiles seamlessly
       const plank = (x, y, pw, ph, vertical) => {
         g.fillStyle = shade(f.color, 0.85 + r() * 0.25);
         g.fillRect(x, y, pw, ph);
         woodLines(g, r, x, y, vertical ? ph : pw, vertical ? pw : ph, vertical);
         g.strokeStyle = 'rgba(35,20,10,0.4)';
-        g.lineWidth = 1;
+        g.lineWidth = 0.55;
         g.strokeRect(x + 0.5, y + 0.5, pw - 1, ph - 1);
       };
       for (let m = -12; m <= 12; m++) {
@@ -163,7 +163,7 @@ export function floorTexture(f = { type: 'planks', color: BASE.oak, plank: 0.18 
       for (let y = 0; y < h; y += t) {
         for (let x = 0; x < w; x += t) {
           g.fillStyle = shade(f.color, 0.92 + r() * 0.14);
-          g.fillRect(x + 1.5, y + 1.5, t - 3, t - 3);
+          g.fillRect(x + 0.6, y + 0.6, t - 1.2, t - 1.2);
           for (let k = 0; k < 30; k++) {
             g.fillStyle = `rgba(0,0,0,${r() * 0.05})`;
             g.fillRect(x + r() * t, y + r() * t, 2 + r() * 6, 2 + r() * 6);
@@ -176,12 +176,19 @@ export function floorTexture(f = { type: 'planks', color: BASE.oak, plank: 0.18 
       g.fillRect(0, 0, w, h);
       for (let i = 0; i < 60; i++) {
         const cx = r() * w, cy = r() * h;
-        const grd = g.createRadialGradient(cx, cy, 0, cx, cy, 60 + r() * 160);
+        const radius = 38 + r() * 91;
+        const grd = g.createRadialGradient(cx, cy, 0, cx, cy, radius);
         const dark = r() > 0.5;
-        grd.addColorStop(0, `rgba(${dark ? '0,0,0' : '255,255,255'},${0.03 + r() * 0.05})`);
+        grd.addColorStop(0, `rgba(${dark ? '0,0,0' : '255,255,255'},${0.012 + r() * 0.021})`);
         grd.addColorStop(1, 'rgba(0,0,0,0)');
         g.fillStyle = grd;
-        g.fillRect(0, 0, w, h);
+        for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) {
+          if (cx + dx < -radius || cx + dx > w + radius || cy + dy < -radius || cy + dy > h + radius) continue;
+          g.save();
+          g.translate(dx, dy);
+          g.fillRect(cx - radius, cy - radius, 2 * radius, 2 * radius);
+          g.restore();
+        }
       }
       const n = f.type === 'carpet' ? 60000 : 9000;
       for (let i = 0; i < n; i++) {
@@ -195,13 +202,13 @@ export function floorTexture(f = { type: 'planks', color: BASE.oak, plank: 0.18 
 export const oakFloor = () => floorTexture();
 
 export const plaster = () => canvasTexture('plaster', [512, 512], (g, w, h) => {
-  speckle(g, w, h, 11, 8, 9000);
+  speckle(g, w, h, 11, 21, 16000);
   const r = rng(12);
   for (let i = 0; i < 40; i++) {
     // Same centre for both circles: different centres draw cone-shaped wedges (visible triangles).
     const x = r() * w, y = r() * h;
     const grd = g.createRadialGradient(x, y, 0, x, y, 40 + r() * 80);
-    grd.addColorStop(0, 'rgba(0,0,0,0.025)');
+    grd.addColorStop(0, 'rgba(50,39,22,0.067)');
     grd.addColorStop(1, 'rgba(0,0,0,0)');
     g.fillStyle = grd;
     g.fillRect(0, 0, w, h);
@@ -245,14 +252,29 @@ export const woodGrain = (key, base) => canvasTexture(`grain-${key}-${base}`, [5
   }
 });
 
-export const rugTexture = () => canvasTexture('rug', [512, 512], (g, w, h) => {
-  speckle(g, w, h, 41, 30, 30000);
-  g.strokeStyle = 'rgba(120,100,75,0.35)';
-  g.lineWidth = 10;
-  g.strokeRect(22, 22, w - 44, h - 44);
-  g.strokeStyle = 'rgba(120,100,75,0.18)';
-  g.lineWidth = 3;
-  g.strokeRect(40, 40, w - 80, h - 80);
+// Low-contrast bands in the weave. A single motif spans the whole rug, including the runner.
+export const rugTexture = () => canvasTexture('rug-' + style.name, [384, 384], (g, w, h) => {
+  speckle(g, w, h, 41, 48, 26000);
+  const r = rng(49);
+  for (let y = 0; y < h; y += 2) {
+    g.fillStyle = 'rgba(74,56,33,' + r() * 0.13 + ')';
+    g.fillRect(0, y, w, 1);
+  }
+  if (style === STYLES.living) {
+    for (let i = 0; i < 13; i++) {
+      g.strokeStyle = i % 4 ? '#aa917342' : '#7d725d85';
+      g.lineWidth = i % 4 ? 3 : 6;
+      g.beginPath();
+      g.moveTo(-5, 45 + i * 14);
+      g.bezierCurveTo(210, 30 + i * 12, 70, 430 + i * 15, 405, 122 + i * 17);
+      g.stroke();
+    }
+  } else {
+    for (const y of [18, 28, h - 28, h - 18]) {
+      g.fillStyle = '#795a38a0';
+      g.fillRect(0, y, w, 5);
+    }
+  }
 }, { repeat: false });
 
 export const curtainTexture = () => canvasTexture('curtain', [256, 64], (g, w, h) => {
@@ -263,34 +285,121 @@ export const curtainTexture = () => canvasTexture('curtain', [256, 64], (g, w, h
   }
 });
 
-const ART_PALETTES = [
-  ['#ebe6dd', '#934a30', '#929789', '#303532'],
-  ['#e4dccd', '#a9705a', '#d3b58f', '#5d6250'],
-];
-
+// Room-specific cut-paper compositions, with a fibrous ground and dry-brushed overprint.
 export function artTexture(seed) {
-  return canvasTexture(`art-${seed}`, [384, 512], (g, w, h) => {
-    const [bg, a, b, c] = ART_PALETTES[seed % ART_PALETTES.length];
+  return canvasTexture('art-' + style.name + seed, [512, 320], (g, w, h) => {
+    const { clay, olive, walnut } = PALETTE;
     const r = rng(seed + 5);
-    g.fillStyle = bg;
-    g.fillRect(0, 0, w, h);
-    // Overlapping ridgelines. The seed changes the silhouette for each print.
-    for (const [i, ink] of [b, a, c].entries()) {
-      g.fillStyle = ink;
+    const oval = (x, y, rx, ry, angle, color) => {
+      g.fillStyle = color;
       g.beginPath();
-      g.moveTo(0, h);
-      for (let x = 0; x <= w; x++) {
-        const t = x / w, y = 0.36 + i * 0.19 + 0.13 * Math.sin(4 * t + seed + i * 2);
-        g.lineTo(x, h * (y + 0.025 * Math.cos(t * 12 + i) + r() * 0.012));
-      }
-      g.lineTo(w, h);
+      g.ellipse(x, y, rx, ry, angle, 0, Math.PI * 2);
       g.fill();
+    };
+    g.fillStyle = '#e7d9c2';
+    g.fillRect(0, 0, w, h);
+    if (style === STYLES.bedroom || style === STYLES.hospitality) {
+      oval(338, 93, 54, 54, 0, style === STYLES.bedroom ? '#af6641' : '#d69551');
+      for (const [i, ink] of [olive, '#786750', '#253633'].entries()) {
+        g.fillStyle = ink;
+        g.beginPath();
+        g.moveTo(0, h);
+        for (let x = 0; x <= w; x++) g.lineTo(x, 144 + i * 52 + 41 * Math.sin(x / 103 + i * 3 + seed) + r() * 6);
+        g.lineTo(w, h);
+        g.fill();
+      }
+    } else if (style === STYLES.dining) {
+      g.fillStyle = '#b75e3d';
+      g.fillRect(0, h * 0.64, w, h * 0.36);
+      oval(164, 110, 76, 99, 0, '#b19a76');
+      for (let i = 0; i < 38; i++) {
+        g.strokeStyle = '#28252176';
+        g.lineWidth = 1 + r() * 3;
+        g.beginPath();
+        g.moveTo(240 + 2 * i, 334);
+        g.bezierCurveTo(73 + i, 84 + i * 2, 390, -110 + i * 3, 448 + 2 * i, 90);
+        g.stroke();
+      }
+    } else if (style === STYLES.office || style === STYLES.corridor) {
+      g.fillStyle = walnut;
+      g.fillRect(55, 0, 135, 265);
+      oval(255, 248, 161, 106, -0.56, olive);
+      oval(357, 94, 70, 70, 0, clay);
+    } else {
+      oval(115, 303, 187, 111, -0.47, clay);
+      oval(337, 64, 107, 173, 0.37, '#ae9676');
+      oval(336, 203, 66, 168, 0.87, '#252a26');
+      for (let i = 0; i < 20; i++) {
+        g.strokeStyle = '#f8f2e3b0';
+        g.lineWidth = r() * 3;
+        g.beginPath();
+        g.moveTo(120 + r() * 17, -5);
+        g.bezierCurveTo(350, 90, 65, 160, 295 + i * 2, 325);
+        g.stroke();
+      }
     }
-    g.fillStyle = '#fff8e4';
-    g.beginPath();
-    g.arc(0.68 * w, 0.23 * h, h * 0.074, 0, Math.PI * 2);
-    g.fill();
+    for (let i = 0; i < 9500; i++) {
+      g.fillStyle = r() > 0.5 ? '#fff3dc23' : '#2b211716';
+      g.fillRect(r() * w, r() * h, 1 + r() * 7, 1);
+    }
   }, { repeat: false });
+}
+
+// Grain runs vertically on full-height veneer. The narrow V grooves live in the
+// finish so a wall track can sit flush anywhere along a panel.
+function veneer(color, reeded) {
+  return canvasTexture('veneer-' + color + reeded, [256, 384], (g, w, h) => {
+    const r = rng(78);
+    g.fillStyle = color;
+    g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 300; i++) {
+      const x = r() * w;
+      g.strokeStyle = r() < 0.5 ? '#2b100d17' : '#ffdcaf0f';
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.bezierCurveTo(x - 5, h / 3, x + 8, h * 0.72, x, h);
+      g.stroke();
+    }
+    const pitch = reeded ? 16 : w;
+    for (let x = 0; x < w; x += pitch) {
+      const bevel = g.createLinearGradient(x, 0, x + pitch, 0);
+      bevel.addColorStop(0, '#21160fbb');
+      bevel.addColorStop(reeded ? 0.22 : 0.012, '#fff1d728');
+      bevel.addColorStop(0.51, '#fff1d700');
+      bevel.addColorStop(1, reeded ? '#20110287' : '#20110219');
+      g.fillStyle = bevel;
+      g.fillRect(x, 0, pitch, h);
+    }
+  });
+}
+
+function wallFinish(g, face, len, H, features) {
+  const panel = (x, width, height, color, reeded = false) => {
+    const plane = new THREE.PlaneGeometry(width, height, 18, 12);
+    const geo = shadeEdges(plane, width, height);
+    const uv = geo.attributes.uv;
+    const repeats = reeded ? width / 0.77 : Math.max(1, Math.round(width / 0.62));
+    for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * repeats);
+    const m = new THREE.Mesh(geo, std('#ffffff', { map: veneer(color, reeded), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }));
+    m.position.set(x, height / 2, 0.0003);
+    g.add(m);
+  };
+  if (style === STYLES.corridor) {
+    for (const ft of features.filter(f => f.face === face && f.kind === 'door')) {
+      const x = (ft.along - len / 2) * (face === 's' ? -1 : 1);
+      panel(x, Math.min(1.32, len - 0.02), H, PALETTE.walnut, true);
+    }
+  }
+  if (face !== 'n' || len < 2.8) return;
+  if (style === STYLES.living) panel(len * 0.39, len * 0.22, H, PALETTE.oak, true);
+  if (style === STYLES.bedroom) {
+    for (const side of [-1, 1]) panel(side * len * 0.406, len * 0.188, H, PALETTE.oak);
+  }
+  if (style === STYLES.dining) {
+    for (const side of [-1, 1]) panel(side * len * 0.395, len * 0.21, H, PALETTE.walnut, true);
+  }
+  if (style === STYLES.kitchen) panel(0, len, Math.min(2.2, H - 0.36), PALETTE.walnut);
+  if (style === STYLES.hospitality) panel(0, len, 1.14, PALETTE.walnut, true);
 }
 
 // Alpha maps read the green channel, so shadow strength is drawn as grey on black.
@@ -341,7 +450,7 @@ const M = {
 
 function rbox(w, h, d, r, material, x = 0, y = 0, z = 0) {
   const rad = Math.max(0.002, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
-  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, rad >= 0.035 ? 3 : 1, rad), material);
+  const m = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, rad >= 0.035 ? 2 : 1, rad), material);
   m.position.set(x, y, z);
   return m;
 }
@@ -412,11 +521,13 @@ function plantModel(f, seed) {
   const leaves = new THREE.InstancedMesh(leaf, std('#ffffff', { roughness: 0.81, side: THREE.DoubleSide }), 12 * 16);
   const shoot = new THREE.Object3D();
   const bark = std('#6b5a48');
+  const twig = new THREE.CylinderGeometry(0.002, 0.006, 1, 5);
   for (let c = 0; c < 12; c++) {
     const a = c * 2.4, rad = 0.13 + r() * 0.08;
     const base = new THREE.Vector3(0, potH + trunkH * (0.34 + c * 0.048), 0);
     const tip = new THREE.Vector3(Math.cos(a) * rad, Math.min(f.h - 0.13, base.y + 0.26 + r() * 0.19), Math.sin(a) * rad);
-    const branch = cyl(0.002, 0.006, tip.distanceTo(base), bark, 0, 0, 0, 5);
+    const branch = new THREE.Mesh(twig, bark);
+    branch.scale.y = tip.distanceTo(base);
     branch.position.copy(base).lerp(tip, 0.5);
     branch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tip.clone().sub(base).normalize());
     g.add(branch);
@@ -465,7 +576,7 @@ function cabinet(f, size, body, topMat, { legs = true, fluted = false, decor = f
     }
   }
   if (decor && len > 0.72) {
-    const v = vase(0.3, '#d6cbb9');
+    const v = vase(0.279, '#d6cbb9');
     v.position.set(front.x ? 0 : len * 0.23, f.h, front.x ? -len * 0.23 : 0);
     g.add(v);
     const b = bookStack(seed);
@@ -475,18 +586,135 @@ function cabinet(f, size, body, topMat, { legs = true, fluted = false, decor = f
   return g;
 }
 
+// Bend a rounded upholstered rail around the seat. Sample the long, straight
+// spans too, so the middle of the arc doesn't flatten into a single chord.
+function wrapBack(radius, angle, thick, height, mat, y, back = -1) {
+  const geo = new THREE.PlaneGeometry(1, 1, 20, 12);
+  const p = geo.attributes.position, uv = geo.attributes.uv;
+  const power = x => Math.sign(x) * Math.pow(Math.abs(x), 0.46);
+  for (let i = 0; i < p.count; i++) {
+    const u = uv.getX(i) * 2 - 1, a = u * angle, b = -uv.getY(i) * Math.PI * 2;
+    const end = Math.sqrt(Math.min(1, (1 - Math.abs(u)) * 9));
+    const r = radius + thick / 2 * power(Math.cos(b)) * end;
+    p.setXYZ(i, Math.sin(a) * r, height / 2 * power(Math.sin(b)) * end, -Math.cos(a) * r);
+  }
+  geo.computeVertexNormals();
+  const rest = new THREE.Mesh(geo, mat);
+  rest.rotation.y = back > 0 ? Math.PI : 0;
+  rest.position.y = y;
+  return rest;
+}
+
+function oval(w, d, h, mat, y) {
+  const slab = cyl(0.5, 0.5, h, mat, 0, y, 0, 48);
+  slab.scale.set(w, 1, d);
+  return slab;
+}
+
+function cushion(w, h, d, mat, x, y, z, lean) {
+  const m = rbox(w, h, d, d * 0.46, mat, x, y, z);
+  const p = m.geometry.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const u = p.getX(i) / w, v = p.getY(i) / h;
+    p.setZ(i, p.getZ(i) * (1.34 - 1.42 * (u * u + v * v)));
+    p.setY(i, p.getY(i) * (0.95 + 0.31 * u * u));
+  }
+  m.rotation.set(-0.21, lean, lean * 0.7);
+  return m;
+}
+
+// A rippled length of cloth carried over a rounded edge, ending above the floor.
+function throwOver(w, length, drop, color) {
+  const geo = new THREE.PlaneGeometry(w, 1, 34, 24);
+  const p = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < p.count; i++) {
+    const u = uv.getX(i), v = uv.getY(i);
+    const wave = 0.012 * Math.cos(u * 27 + v * 3) + 0.006 * Math.cos(u * 52 - v);
+    const a = Math.min(1, Math.max(0, (v - 0.5) * 5)) * Math.PI / 2;
+    const r = 0.058 + wave;
+    const z = Math.min(0, v * 2 - 1) * length + Math.sin(a) * r;
+    const y = Math.cos(a) * r - 0.058 - Math.max(0, (v - 0.7) / 0.3) * (drop - 0.058);
+    p.setXYZ(i, p.getX(i), y, z);
+  }
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, std(color, { map: fabric(), side: THREE.DoubleSide, roughness: 1 }));
+}
+
+const brass = () => std('#d1a064', { metalness: 0.39, roughness: 0.36 });
+
+function arrangement(y) {
+  const g = new THREE.Group();
+  g.position.y = y;
+  const vessel = vase(0.249, PALETTE.walnut);
+  vessel.scale.set(1.37, 1, 1.37);
+  g.add(vessel);
+  const green = M.paint(PALETTE.olive);
+  const blade = new THREE.SphereGeometry(1, 7, 4);
+  for (let i = -1; i <= 1; i++) {
+    const stem = new THREE.Group();
+    stem.position.y = 0.2;
+    stem.rotation.z = i * 0.46;
+    stem.rotation.x = i * 0.29;
+    const l = 0.31 - 0.074 * i * i;
+    stem.add(cyl(0.002, 0.004, l, M.walnut(), 0, l / 2, 0, 5));
+    for (let j = 0; j < 5; j++) {
+      const leaf = new THREE.Mesh(blade, green);
+      leaf.scale.set(0.021, 0.064, 0.01);
+      const s = j % 2 ? -1 : 1;
+      leaf.position.set(0.037 * s, l - j * 0.035, 0);
+      leaf.rotation.z = -s * 0.84;
+      stem.add(leaf);
+    }
+    g.add(stem);
+  }
+  return g;
+}
+
+function lounge() {
+  const g = new THREE.Group();
+  const clay = M.boucle(PALETTE.clay);
+  g.add(cyl(0.3, 0.31, 0.095, M.walnut(), 0, 0.048),
+    cyl(0.403, 0.354, 0.24, clay, 0, 0.207),
+    cyl(0.37, 0.387, 0.115, clay, 0, 0.376),
+    wrapBack(0.351, 1.94, 0.164, 0.484, clay, 0.5));
+  g.rotation.y = 2.2;
+  return g;
+}
+
+function bench(f) {
+  const g = new THREE.Group();
+  const wood = M.walnut();
+  if (f.kind === 'banquette') {
+    g.add(box(f.w, 0.34, f.d - 0.065, wood, 0, 0.17));
+    const leather = M.boucle(PALETTE.olive);
+    const n = Math.round(f.w / 0.21);
+    const rest = new THREE.InstancedMesh(new RoundedBoxGeometry(f.w / n, 0.74, 0.16, 1, 0.051), leather, n);
+    for (let i = 0; i < n; i++) rest.setMatrixAt(i, new THREE.Matrix4().makeRotationX(-0.1)
+      .setPosition(f.w * ((i + 0.5) / n - 0.5), 0.69, -0.217));
+    g.add(rest, rbox(f.w, 0.123, 0.49, 0.048, leather, 0, 0.399, 0.087));
+  } else {
+    for (const sign of [-1, 1]) g.add(rbox(0.092, 0.32, 0.34, 0.029, wood, sign * f.w * 0.344, 0.16));
+    g.add(rbox(f.w, 0.043, f.d, 0.018, wood, 0, 0.321),
+      rbox(f.w - 0.045, 0.092, f.d - 0.02, 0.044, M.boucle(), 0, 0.384));
+  }
+  return g;
+}
+
 function seat(f, kind) {
   const g = new THREE.Group();
   const back = f.back || -1;
   const metal = M.metal();
   if (kind === 'stool') {
-    g.add(cyl(0.02, 0.02, f.h - 0.05, metal, 0, (f.h - 0.05) / 2, 0, 10));
-    g.add(cyl(0.17, 0.19, 0.015, metal, 0, 0.008, 0));
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.008, 6, 28), metal);
+    const timber = M.walnut();
+    for (const leg of legs4(f.w, f.d, 0.62, 0.083, timber, 0.021)) {
+      leg.rotation.set(-leg.position.z * 0.78, 0, leg.position.x * 0.78);
+      g.add(leg);
+    }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.178, 0.009, 6, 28), brass());
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.28;
-    g.add(ring, box(0.28, 0.013, 0.014, metal, 0, 0.28, 0));
-    g.add(rbox(0.38, 0.06, 0.38, 0.025, M.boucle(), 0, f.h - 0.03, 0));
+    ring.position.y = 0.24;
+    g.add(ring, cyl(0.188, 0.179, 0.04, timber, 0, 0.613),
+      cyl(0.175, 0.181, 0.054, M.boucle(), 0, 0.653));
     return g;
   }
   if (kind === 'task-chair') {
@@ -502,39 +730,35 @@ function seat(f, kind) {
     g.add(rbox(0.46, 0.42, 0.06, 0.03, M.boucle(PALETTE.olive), 0, 0.76, back * 0.22));
     return g;
   }
-  const oak = M.oak();
-  g.add(...legs4(f.w - 0.02, f.d - 0.02, 0.44, 0.04, oak, 0.015));
-  g.add(rbox(f.w, 0.045, f.d, 0.015, oak, 0, 0.455, 0));
-  g.add(rbox(f.w - 0.06, 0.04, f.d - 0.06, 0.018, M.linen(PALETTE.clay), 0, 0.495, 0));
-  for (const side of [-1, 1]) g.add(cyl(0.014, 0.017, f.h - 0.51, oak,
-    side * (f.w / 2 - 0.043), (f.h + 0.42) / 2, back * (f.d / 2 - 0.022), 10));
-  const rest = rbox(f.w, 0.16, 0.04, 0.018, oak, 0, f.h - 0.08, back * (f.d / 2 - 0.022));
-  rest.rotation.x = 0.09 * back;
-  g.add(rest);
+  const wood = M.walnut(), leather = M.boucle(PALETTE.clay);
+  for (const leg of legs4(f.w, f.d, 0.437, 0.078, wood, 0.019)) {
+    leg.rotation.set(-leg.position.z * 0.62, 0, leg.position.x * 0.62);
+    g.add(leg);
+  }
+  const radius = f.w / 2 - 0.023;
+  g.add(oval(f.w, f.d, 0.04, wood, 0.431), oval(f.w - 0.023, f.d - 0.023, 0.044, leather, 0.47));
+  for (const sign of [-1, 1]) g.add(cyl(0.014, 0.018, 0.26, wood,
+    sign * radius * 0.71, 0.565, back * radius * 0.71, 10));
+  g.add(wrapBack(radius, 1.58, 0.046, 0.17, style === STYLES.dining ? wood : leather, f.h - 0.085, back));
   return g;
 }
 
 function sofa(f) {
-  const g = new THREE.Group();
-  const back = f.back || -1;
-  const fab = M.boucle();
-  g.add(box(f.w - 0.12, 0.06, f.d - 0.12, std(PALETTE.slab, { roughness: 0.9 }), 0, 0.03, 0));
-  g.add(rbox(f.w - 0.025, 0.245, f.d - 0.025, 0.05, fab, 0, 0.1825, 0));
-  const armW = 0.2, inner = f.w - armW * 2;
-  const n = inner > 1.9 ? 3 : 2;
-  for (let i = 0; i < n; i++) {
-    const cx = -inner / 2 + (inner * (i + 0.5)) / n;
-    g.add(rbox(inner / n - 0.009, 0.17, f.d - 0.23, 0.064, fab, cx, 0.39, -back * 0.105)); // seat cushions sit forward of the back cushions
-    g.add(rbox(inner / n - 0.009, 0.48, 0.235, 0.085, fab, cx, 0.54, back * (f.d / 2 - 0.12)));
+  const g = new THREE.Group(), fab = M.boucle();
+  g.add(box(f.w - 0.22, 0.087, f.d - 0.2, M.walnut(), 0, 0.044));
+  const section = f.w / 2;
+  for (const side of [-1, 1]) {
+    g.add(rbox(section - 0.004, 0.36, f.d, 0.112, fab, side * section / 2, 0.25),
+      rbox(section - 0.13, 0.49, 0.285, 0.126, fab, side * (section - 0.124) / 2, 0.529, -0.329));
   }
-  for (const s of [-1, 1]) g.add(rbox(armW, 0.36, f.d, 0.075, fab, s * (f.w / 2 - armW / 2), 0.48, 0));
-  const pillows = [PALETTE.clay, PALETTE.olive];
-  pillows.forEach((c, i) => {
-    const p = rbox(0.42, 0.4, 0.13, 0.06, M.linen(c), (i ? 1 : -1) * (inner / 2 - 0.3), 0.66, back * (f.d / 2 - 0.328));
-    p.rotation.z = (i ? -1 : 1) * 0.12;
-    p.rotation.x = back * 0.15;
-    g.add(p);
-  });
+  g.add(rbox(0.29, 0.53, f.d - 0.06, 0.133, fab, -section + 0.15, 0.385, -0.03),
+    rbox(0.27, 0.5, 0.65, 0.122, fab, section - 0.14, 0.371, -0.147),
+    cushion(0.46, 0.45, 0.18, M.linen(PALETTE.olive), -section + 0.51, 0.644, -0.047, 0.22),
+    cushion(0.44, 0.38, 0.16, M.linen(PALETTE.clay), section - 0.49, 0.605, -0.046, -0.19),
+    cushion(0.47, 0.26, 0.14, M.linen('#d5bc99'), -section + 0.68, 0.552, 0.096, -0.12));
+  const drape = throwOver(0.43, 0.535, 0.361, '#a38a70');
+  drape.position.set(section * 0.34, 0.451, 0.443);
+  g.add(drape);
   return g;
 }
 
@@ -545,19 +769,151 @@ function bed(f) {
   g.add(rbox(f.w, 0.3, f.d, 0.05, up, 0, 0.15, 0));
   g.add(rbox(f.w - 0.06, 0.18, f.d - 0.14, 0.06, M.linen('#f4f1ec'), 0, 0.39, -back * 0.04));
   g.add(rbox(f.w + 0.03, 0.07, f.d * 0.68, 0.035, M.linen(PALETTE.linen), 0, 0.5, -back * f.d * 0.16));
-  g.add(rbox(f.w + 0.05, 0.05, 0.42, 0.025, M.linen(PALETTE.clay), 0, 0.545, -back * (f.d / 2 - 0.3)));
-  // Channel upholstery, kept within the footprint at the head of the bed.
-  const pw = (f.w + 0.08) / 6;
-  for (let i = 0; i < 6; i++) g.add(rbox(pw - 0.004, 1.1, 0.095, 0.036, up,
-    (i - 2.5) * pw, 0.55, back * (f.d / 2 - 0.043)));
+  const drape = throwOver(0.53, f.w + 0.012, 0.43, PALETTE.clay);
+  drape.rotation.y = Math.PI / 2;
+  drape.position.set(f.w / 2 - 0.01, 0.561, 0.563);
+  g.add(drape);
+  const hw = Math.min(f.w + 1.32, f.x * 2 - 0.16);
   for (const s of [-1, 1]) {
-    const p = rbox(f.w * 0.42, 0.15, 0.4, 0.07, M.linen('#faf8f4'), s * f.w * 0.23, 0.565, back * (f.d / 2 - 0.32));
-    p.rotation.x = back * 0.35;
-    g.add(p);
+    g.add(rbox(hw / 2 - 0.005, 1.06, 0.119, 0.05, up, s * hw / 4, 0.53, -f.d / 2 + 0.043),
+      cushion(f.w * 0.447, 0.401, 0.18, M.linen('#f8f3e7'), s * f.w * 0.23, 0.693, -0.81, 0),
+      cushion(f.w * 0.383, 0.307, 0.16, M.linen('#d9d1c3'), s * f.w * 0.21, 0.633, -0.625, s * -0.1));
   }
-  const c = rbox(0.42, 0.32, 0.12, 0.05, M.linen(PALETTE.olive), 0, 0.63, back * (f.d / 2 - 0.55));
+  const c = rbox(0.42, 0.32, 0.12, 0.05, M.linen(PALETTE.olive), 0, 0.63, -0.437);
   c.rotation.x = back * 0.25;
   g.add(c);
+  return g;
+}
+
+// The same veined slab returns down both ends of the island.
+function quartzite() {
+  const map = canvasTexture('quartzite', [512, 384], (g, w, h) => {
+    speckle(g, w, h, 39, 28, 17000);
+    const r = rng(40);
+    for (let k = 0; k < 14; k++) {
+      const x = r() * w * 1.6;
+      for (let j = 0; j < 9; j++) {
+        g.beginPath();
+        let wander = r() * 16;
+        for (let y = -4; y <= h + 4; y += 3) {
+          wander += r() * 6 - 3;
+          g.lineTo(x - y * 0.85 + 13 * Math.cos(k + y / 19) + wander, y);
+        }
+        g.strokeStyle = j ? '#846e5410' : '#78655269';
+        g.lineWidth = j ? 3 + r() * 9 : 1.7;
+        g.stroke();
+      }
+    }
+  });
+  return std(PALETTE.travertine, { map, roughness: 0.32 });
+}
+
+function waterfall(f) {
+  const g = new THREE.Group(), stone = quartzite(), timber = M.oak();
+  const thickness = 0.068, h = f.h - thickness;
+  g.add(asTop(box(f.w, thickness, f.d, stone, 0, h + thickness / 2)));
+  for (const side of [-1, 1]) g.add(box(thickness, h, f.d, stone, side * (f.w - thickness) / 2, h / 2));
+  const w = f.w - 2 * thickness;
+  g.add(box(w, h - 0.079, f.d - 0.29, timber, 0, (h + 0.079) / 2, -0.127),
+    box(w, 0.079, f.d - 0.39, M.walnut(), 0, 0.0395, -0.127),
+    flutes(w - 0.04, h - 0.09, 0.08, { x: 0, z: f.d / 2 - 0.27 }, { z: 1 }, timber));
+  const pots = arrangement(f.h);
+  pots.position.x = f.w * 0.29;
+  g.add(pots);
+  return g;
+}
+
+function library(f) {
+  const g = new THREE.Group(), oak = M.oak(), teal = M.walnut();
+  const bays = Math.round(f.w / 1.31), pitch = f.w / bays, h = (f.h - 0.68) / 3;
+  const books = new THREE.InstancedMesh(new THREE.BoxGeometry(), M.paint('#ffffff'), 8 * bays);
+  const colors = ['#c8bba7', '#eddcc4', '#2b433c', PALETTE.clay, '#b6b8a2'];
+  for (let i = 0; i < bays; i++) {
+    const x = -f.w / 2 + (i + 0.5) * pitch;
+    g.add(box(pitch - 0.009, 0.56, f.d, teal, x, 0.36),
+      box(0.034, f.h - 0.66, 0.29, oak, x - pitch / 2 + 0.017, (f.h + 0.66) / 2, -0.025));
+    for (let j = 0; j < 8; j++) {
+      const height = Math.min(h * 0.82, 0.194 + (j * 13 + i) % 5 * 0.029);
+      const id = i * 8 + j;
+      books.setMatrixAt(id, new THREE.Matrix4().makeScale(0.043, height, 0.18)
+        .setPosition(x + (i % 2 ? 0.09 : -0.44) + j * 0.046, 0.68 + (i % 3) * h + height / 2, 0.015));
+      books.setColorAt(id, new THREE.Color(colors[id % colors.length]));
+    }
+    const pot = vase(0.25, colors[(i + 1) % 5]);
+    pot.position.set(x + 0.17, 0.68 + ((i + 1) % 3) * h, 0);
+    g.add(pot);
+  }
+  g.add(books, box(f.w - 0.08, 0.08, f.d - 0.06, M.metal(), 0, 0.04),
+    box(0.034, f.h - 0.66, 0.29, oak, (f.w - 0.034) / 2, (f.h + 0.66) / 2, -0.025));
+  for (let i = 0; i <= 3; i++) g.add(box(f.w, 0.04, f.d, oak, 0, 0.66 + i * h));
+  return g;
+}
+
+function gallery(f) {
+  const g = new THREE.Group(), stone = M.travertine();
+  const n = f.w >= 6 ? 3 : 1, pitch = f.w / n, w = Math.min(pitch * 0.79, 2.56);
+  // Recesses cut through the plaster facing, with a deep umber return and an oak sill.
+  const panel = new THREE.Shape();
+  panel.moveTo(-f.w / 2, 0);
+  panel.lineTo(-f.w / 2, f.h);
+  panel.lineTo(f.w / 2, f.h);
+  panel.lineTo(f.w / 2, 0);
+  panel.closePath();
+  const r = Math.min(w * 0.5, f.h * 0.49), spring = f.h - 0.125 - r;
+  for (let i = 0; i < n; i++) {
+    const x = pitch * (i - (n - 1) / 2);
+    const hole = new THREE.Path();
+    hole.moveTo(x - r, 0.49);
+    hole.lineTo(x + r, 0.49);
+    hole.absarc(x, spring, r, 0, Math.PI, false);
+    hole.closePath();
+    panel.holes.push(hole);
+    g.add(box(2 * r, 0.42, 0.38, M.oak(), x, 0.28),
+      box(2 * r + 0.021, 0.046, 0.396, stone, x, 0.513));
+    for (let j = -1; j <= 1; j++) {
+      const pot = vase(f.h * [0.165, 0.332, 0.248][(j + 1 + i) % 3],
+        [PALETTE.clay, '#ded3bb', '#34332d'][(j + 1 + 2 * i) % 3]);
+      pot.scale.setScalar(Math.min(1, r * 1.9));
+      pot.scale.x *= 1.95;
+      pot.scale.z *= 1.95;
+      pot.position.set(x + j * r * 0.51, 0.536, 0.027);
+      g.add(pot);
+    }
+  }
+  const surface = new THREE.Mesh(new THREE.ExtrudeGeometry(panel, { depth: 0.285, bevelEnabled: false, curveSegments: 20 }),
+    std('#eee5d7', { map: plaster() }));
+  const uv = surface.geometry.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / f.w + 0.5, uv.getY(i) / f.h);
+  surface.position.z = -0.153;
+  g.add(surface, box(f.w, f.h, 0.036, M.paint('#907660'), 0, f.h / 2, -0.175));
+  return g;
+}
+
+function sculpture(f) {
+  const g = new THREE.Group();
+  g.add(box(f.w - 0.1, 0.075, f.d - 0.1, M.walnut(), 0, 0.0375));
+  const mat = f.variant === 1 ? M.walnut() : M.travertine();
+  g.add(asTop(rbox(f.w, f.h - 0.075, f.d, 0.018, mat, 0, (f.h + 0.075) / 2, 0)));
+  if (f.variant === 4) {
+    const bowl = new THREE.Mesh(new THREE.LatheGeometry([
+      [0, 0], [0.12, 0], [0.245, 0.047], [0.315, 0.142], [0.3, 0.142], [0.21, 0.055], [0, 0.026],
+    ].map(([x, y]) => new THREE.Vector2(x, y)), 36), M.paint(PALETTE.clay));
+    bowl.position.y = f.h;
+    g.add(bowl);
+  } else if (f.variant === 0 || f.variant === 2) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.094, 12, 42), M.paint(f.variant ? PALETTE.clay : '#34322f'));
+    loop.scale.set(0.74, 1.14, 1);
+    loop.rotation.z = f.variant ? 0.39 : -0.81;
+    loop.position.set(0, f.h + (f.variant ? 0.454 : 0.397), 0);
+    g.add(loop, box(0.43, 0.047, 0.24, M.walnut(), 0, f.h + 0.024));
+  } else {
+    for (let i = -1; i <= 1; i++) {
+      const pot = vase([0.276, 0.596, 0.41][i + 1], ['#bb8666', '#ede2d0', '#484740'][i + 1]);
+      pot.scale.set(1.81, 1, 1.81);
+      pot.position.set(i * f.w * 0.284, f.h, i ? 0.095 : -0.085);
+      g.add(pot);
+    }
+  }
   return g;
 }
 
@@ -569,27 +925,31 @@ export function furnitureModel(f, size, seed = 1) {
       g.add(rug);
       break;
     }
+    case 'lounge': g.add(lounge()); break;
+    case 'bench': case 'banquette': g.add(bench(f)); break;
     case 'sofa': g.add(sofa(f)); break;
     case 'bed': g.add(bed(f)); break;
     case 'chair': case 'stool': case 'task-chair': g.add(seat(f, f.kind)); break;
     case 'plant': g.add(plantModel(f, seed)); break;
     case 'side-table': {
       const r = Math.min(f.w, f.d) / 2;
-      const oak = M.oak();
-      g.add(asTop(cyl(r, r, 0.035, oak, 0, f.h - 0.0175, 0, 40)));
-      g.add(cyl(0.05, 0.06, f.h - 0.06, oak, 0, (f.h - 0.06) / 2 + 0.025, 0, 20));
-      g.add(cyl(r * 0.7, r * 0.75, 0.025, oak, 0, 0.0125, 0, 40));
+      const oak = M.walnut();
+      g.add(asTop(cyl(r, r, 0.035, M.travertine(), 0, f.h - 0.0175, 0, 40)),
+        cyl(0.083, 0.155, f.h - 0.035, oak, 0, (f.h - 0.035) / 2, 0, 28));
       break;
     }
     case 'cafe-table': {
       const r = Math.min(f.w, f.d) / 2;
+      const bowl = vase(0.092, PALETTE.olive);
+      bowl.position.y = f.h;
+      g.add(bowl, cyl(0.079, 0.077, 0.03, brass(), 0, 0.691));
       g.add(asTop(cyl(r, r, 0.03, M.travertine(), 0, f.h - 0.015, 0, 40)));
       g.add(cyl(0.03, 0.03, f.h - 0.04, M.metal(), 0, (f.h - 0.04) / 2 + 0.01, 0, 12));
       g.add(cyl(0.22, 0.24, 0.02, M.metal(), 0, 0.01, 0, 32));
       break;
     }
     case 'coffee-table': {
-      g.add(asTop(rbox(f.w, 0.055, f.d, 0.026, M.travertine(), 0, f.h - 0.0275, 0)));
+      g.add(asTop(oval(f.w, f.d, 0.055, M.travertine(), f.h - 0.0275)));
       const oak = M.walnut();
       for (const side of [-1, 1]) g.add(cyl(0.143, 0.176, f.h - 0.055, oak, side * f.w * 0.265, (f.h - 0.055) / 2, 0));
       const b = bookStack(seed + 3);
@@ -603,8 +963,12 @@ export function furnitureModel(f, size, seed = 1) {
     }
     case 'dining-table': case 'desk': {
       const oak = M.oak();
-      g.add(asTop(rbox(f.w, 0.04, f.d, 0.015, oak, 0, f.h - 0.02, 0)));
       if (f.kind === 'desk') {
+        g.add(asTop(rbox(f.w, 0.04, f.d, 0.015, oak, 0, f.h - 0.02, 0)),
+          rbox(f.w * 0.95, 0.305, 0.036, 0.018, M.linen('#8ea09a'), 0, 0.886, -0.36),
+          box(0.38, 0.61, 0.59, M.walnut(), -0.5, 0.33),
+          box(0.34, 0.025, 0.55, M.metal(), -0.5, 0.0125),
+          box(0.38, 0.015, 0.595, oak, -0.5, 0.481));
         for (const s of [-1, 1]) {
           g.add(box(0.03, f.h - 0.04, 0.03, M.metal(), s * (f.w / 2 - 0.06), (f.h - 0.04) / 2, -(f.d / 2 - 0.06)));
           g.add(box(0.03, f.h - 0.04, 0.03, M.metal(), s * (f.w / 2 - 0.06), (f.h - 0.04) / 2, f.d / 2 - 0.06));
@@ -618,10 +982,10 @@ export function furnitureModel(f, size, seed = 1) {
           rbox(0.36, 0.014, 0.14, 0.005, M.paint('#ecebe8'), 0, f.h + 0.007, 0.122),
           rbox(0.066, 0.027, 0.099, 0.013, frame, 0.28, f.h + 0.0135, 0.123));
       } else {
-        for (const s of [-1, 1]) g.add(rbox(0.1, f.h - 0.04, f.d * 0.6, 0.03, oak, s * (f.w / 2 - 0.3), (f.h - 0.04) / 2, 0));
-        const v = vase(0.26, '#cbbfae');
-        v.position.set(0, f.h, 0);
-        g.add(v);
+        g.add(asTop(oval(f.w, f.d, 0.055, M.travertine(), 0.7225)),
+          oval(f.w - 0.055, f.d - 0.055, 0.014, brass(), 0.691));
+        for (const sign of [-1, 1]) g.add(cyl(0.146, 0.218, 0.685, oak, sign * f.w * 0.217, 0.343));
+        g.add(arrangement(f.h));
       }
       break;
     }
@@ -634,14 +998,23 @@ export function furnitureModel(f, size, seed = 1) {
     }
     case 'sideboard': g.add(cabinet(f, size, M.walnut(), M.walnut(), { fluted: true, decor: true, seed })); break;
     case 'dresser': g.add(cabinet(f, size, M.walnut(), M.walnut(), { decor: true, seed })); break;
-    case 'console': g.add(cabinet(f, size, M.walnut(), M.travertine(), { fluted: true, decor: true, seed })); break;
+    case 'console': {
+      const top = M.travertine();
+      g.add(asTop(box(f.w, 0.073, f.d, top, 0, f.h - 0.0365)));
+      for (const side of [-1, 1]) g.add(box(0.13, f.h - 0.073, f.d, M.walnut(), side * f.w * 0.369, (f.h - 0.073) / 2));
+      const pots = arrangement(f.h), books = bookStack(seed);
+      pots.position.x = f.w * 0.25;
+      books.position.set(-f.w * 0.19, f.h, 0);
+      g.add(pots, books);
+      break;
+    }
     case 'counter': {
-      g.add(cabinet(f, size, M.paint(PALETTE.greige), M.travertine(), { legs: false }));
-      // splashback and a floating oak shelf on the wall behind
-      g.add(box(f.w, 0.6, 0.069, M.travertine(), 0, f.h + 0.3, -f.d / 2 - 0.015));
+      g.add(cabinet(f, size, M.paint(PALETTE.greige), quartzite(), { legs: false }));
+      // A single run of stone behind the hob.
+      g.add(box(f.w, 0.6, 0.069, quartzite(), 0, f.h + 0.3, -f.d / 2 - 0.015));
       // Wall cabinets either side of a slim rangehood, handle-less, as a modern kitchen.
-      const side = Math.max(0, (f.w - 0.9) / 2 - 0.02), top = f.h + 0.6, ch = 0.7, cd = 0.34;
-      const timber = std('#ffffff', { map: woodGrain('ash', '#aa8260') });
+      const side = Math.max(0, (f.w - 0.9) / 2 - 0.02), top = f.h + 0.6, ch = Math.min(0.7, size.height - top - 0.36), cd = 0.34;
+      const timber = std('#ffffff', { map: veneer(PALETTE.oak, false) });
       const panels = Math.max(1, Math.round(side / 0.53));
       for (const sx of [-1, 1]) if (side > 0.1) {
         for (let i = 0; i < panels; i++) g.add(rbox(side / panels - 0.008, ch, cd + 0.05, 0.004,
@@ -672,11 +1045,11 @@ export function furnitureModel(f, size, seed = 1) {
       g.add(box(0.3, chim, 0.3, M.paint('#2b2a29'), 0, top + 0.12 + chim / 2, -f.d / 2 + 0.1));
       break;
     }
-    case 'island': g.add(cabinet(f, size, M.oak(), M.travertine(), { legs: false, fluted: true })); break;
+    case 'island': g.add(waterfall(f)); break;
     case 'bar': {
       g.add(cabinet(f, size, M.walnut(), M.travertine(), { legs: false, fluted: true }));
       if (f.w < 1.5) break;
-      const frame = M.metal(), machine = M.paint('#dad4c7');
+      const frame = brass(), machine = M.paint('#dad4c7');
       const x = -f.w * 0.23;
       g.add(rbox(0.69, 0.31, 0.38, 0.035, machine, x, f.h + 0.155, 0),
         box(0.64, 0.04, 0.42, frame, x, f.h + 0.02, 0.04),
@@ -684,10 +1057,12 @@ export function furnitureModel(f, size, seed = 1) {
       for (let i = -2; i <= 2; i++) g.add(cyl(0.043, 0.035, 0.08, machine, x + i * 0.106, f.h + 0.46, 0.12, 16));
       // Timber shelves supported by uprights at the back of the bar.
       const w = f.w * 0.39, mid = f.w * 0.26, timber = M.oak();
-      for (const side of [-1, 1]) g.add(box(0.025, 1.02, 0.04, frame, mid + side * (w / 2 - 0.02), f.h + 0.51, -0.25));
-      for (const y of [f.h + 0.32, f.h + 0.71]) {
+      const rack = Math.min(1.02, size.height - f.h - 0.39);
+      for (const side of [-1, 1]) g.add(box(0.025, rack, 0.04, frame, mid + side * (w / 2 - 0.02), f.h + rack / 2, -0.25));
+      for (const y of [f.h + rack - 0.7, f.h + rack - 0.31]) {
         g.add(box(w, 0.025, 0.22, timber, mid, y, -0.16));
         for (let i = 0; i < Math.floor(w / 0.17); i++) {
+          if (i % 4 === 3) continue;
           const jar = vase(0.19 + (i % 3) * 0.028, ['#ad7649', '#e6d8c4', '#687363'][i % 3]);
           jar.position.set(mid - w / 2 + 0.096 + i * 0.17, y + 0.0125, -0.155);
           g.add(jar);
@@ -695,40 +1070,9 @@ export function furnitureModel(f, size, seed = 1) {
       }
       break;
     }
-    case 'display': {
-      g.add(box(f.w - 0.1, 0.075, f.d - 0.1, M.walnut(), 0, 0.0375, 0));
-      g.add(asTop(rbox(f.w, f.h - 0.075, f.d, 0.018, M.travertine(), 0, (f.h + 0.075) / 2, 0)));
-      const colors = ['#974e31', '#42493b', '#e0caaa'];
-      for (let i = 0; i < 3; i++) {
-        const pot = vase([0.31, 0.49, 0.23][i], colors[(seed + i) % 3]);
-        pot.scale.set(1.55, 1, 1.55);
-        pot.position.set((i - 1) * 0.29, f.h, i === 1 ? -0.11 : 0.09);
-        g.add(pot);
-      }
-      break;
-    }
-    case 'shelving': {
-      const oak = M.oak();
-      for (const s of [-1, 1]) g.add(box(0.03, f.h, f.d, oak, s * (f.w / 2 - 0.015), f.h / 2, 0));
-      // Vertical supports carry the long wall run behind the merchandise.
-      const bays = Math.ceil(f.w / 1.25);
-      for (let i = 1; i < bays; i++) g.add(box(0.035, f.h, 0.05, oak,
-        f.w * (i / bays - 0.5), f.h / 2, -f.d / 2 + 0.025));
-      const r = rng(seed + 9);
-      const colors = ['#e2d9c8', '#b9a58a', '#8c8a76', '#cfc7b8', '#6d4c35'];
-      for (let i = 0; i < 5; i++) {
-        const y = 0.1 + (i * (f.h - 0.15)) / 4;
-        g.add(box(f.w - 0.06, 0.025, f.d - 0.05, oak, 0, y, 0.025));
-        if (i === 4) continue;
-        for (let x = -f.w / 2 + 0.2; x < f.w / 2 - 0.2; x += 0.35 + r() * 0.35) {
-          const ob = r() > 0.5 ? vase(0.15 + r() * 0.15, colors[Math.floor(r() * 5)])
-            : box(0.18, 0.2 + r() * 0.1, 0.25, M.paint(colors[Math.floor(r() * 5)]), 0, 0, 0);
-          ob.position.set(x, y + 0.0125 + (ob.geometry.type === 'BoxGeometry' ? ob.geometry.parameters.height / 2 : 0), 0);
-          g.add(ob);
-        }
-      }
-      break;
-    }
+    case 'display': g.add(sculpture(f)); break;
+    case 'shelving': g.add(gallery(f)); break;
+    case 'library': g.add(library(f)); break;
     default: g.add(asTop(rbox(f.w, f.h, f.d, 0.02, M.oak(), 0, f.h / 2, 0)));
   }
   return g;
@@ -754,11 +1098,11 @@ function wallFeatureModel(ft, seed, glass) {
   const g = new THREE.Group();
   if (ft.kind === 'door') {
     // Painted architrave, a walnut leaf set just proud of the wall, a brushed handle.
-    const trim = std(PALETTE.skirting || PALETTE.plaster, { roughness: 0.6 });
-    const t = 0.06;
+    const trim = std('#2c2019');
+    const t = 0.021;
     g.add(box(t, ft.hgt + t, 0.025, trim, -ft.w / 2 - t / 2, t / 2, 0.012), box(t, ft.hgt + t, 0.025, trim, ft.w / 2 + t / 2, t / 2, 0.012));
     g.add(box(ft.w + 2 * t, t, 0.025, trim, 0, ft.hgt / 2 + t / 2, 0.012));
-    g.add(box(ft.w, ft.hgt, 0.02, M.walnut(), 0, 0, 0.01));
+    g.add(box(ft.w, ft.hgt, 0.02, std('#ffffff', { map: veneer(PALETTE.walnut, false) }), 0, 0, 0.01));
     const brass = std('#c59f68', { roughness: 0.44, metalness: 0.38 });
     g.add(box(0.14, 0.019, 0.038, brass, ft.w / 2 - 0.14, 0, 0.058),
       box(0.045, 0.18, 0.022, brass, ft.w / 2 - 0.09, -0.05, 0.031),
@@ -789,7 +1133,7 @@ function wallFeatureModel(ft, seed, glass) {
 function curtains(ft, H) {
   const g = new THREE.Group();
   const mat = std(PALETTE.linen, { map: curtainTexture(), roughness: 1, side: THREE.DoubleSide });
-  const h = H - 0.15;
+  const h = H - 0.05;
   for (const s of [-1, 1]) {
     const folds = new THREE.PlaneGeometry(0.42, h, 50, 4);
     const p = folds.attributes.position;
@@ -803,7 +1147,7 @@ function curtains(ft, H) {
     c.position.set(s * (ft.w / 2 + 0.13), h / 2 + 0.025, 0.13);
     g.add(c);
   }
-  g.add(box(ft.w + 0.77, 0.126, 0.046, M.paint(PALETTE.skirting), 0, H - 0.063, 0.15));
+  g.add(box(ft.w + 0.77, 0.025, 0.065, M.paint(PALETTE.plaster), 0, H - 0.0125, 0.13));
   return g;
 }
 
@@ -813,7 +1157,7 @@ function shadeEdges(geo, width, height, floor = false) {
   for (let i = 0; i < p.count; i++) {
     const x = Math.max(0, width / 2 - Math.abs(p.getX(i)));
     const y = Math.max(0, height / 2 - Math.abs(p.getY(i)));
-    const k = (1 - 0.38 * Math.exp(-x * 4)) * (1 - 0.35 * Math.exp(-y * 4));
+    const k = (1 - 0.55 * Math.exp(-x * 3.5)) * (1 - 0.52 * Math.exp(-y * 4));
     const v = k * (floor ? 1 : 0.88 + 0.12 * (p.getY(i) / height + 0.5));
     rgb.push(v, v, v);
   }
@@ -858,7 +1202,7 @@ export function buildShell(size, features) {
   // The back wall carries the style's accent colour (limewash, sage, deep green…).
   const accentMat = style.accent ? std(style.accent, { map: plaster(), roughness: 0.95, vertexColors: true }) : plasterMat;
   const cut = std(PALETTE.cut, { roughness: 0.9 });
-  const skirting = std(PALETTE.skirting, { roughness: 0.6 });
+  const skirting = std('#41362d');
   const edge = Object.assign(decal(0.6), { alphaMap: edgeTex() });
   const glass = std('#000000', { roughness: 0.38, metalness: 0, emissiveMap: sky() });
   glass.emissive = new THREE.Color('#9db3c9');
@@ -886,11 +1230,23 @@ export function buildShell(size, features) {
     const slab = new THREE.Mesh(shell, cut);
     slab.position.set(0, H / 2, -WALL_T / 2);
     g.add(slab);
-    const lining = new THREE.Mesh(shadeEdges(new THREE.PlaneGeometry(d.len, H, 36, 18), d.len, H),
-      face === 'n' ? accentMat : plasterMat);
+    const wall = shadeEdges(new THREE.PlaneGeometry(d.len, H, 36, 18), d.len, H);
+    // A pale plaster head above darker joinery keeps the silhouette of the
+    // track readable. Material groups share one continuous wall surface.
+    let lining;
+    if (face === 'n' && [STYLES.hospitality, STYLES.office, STYLES.dining].includes(style)) {
+      const courses = Math.max(1, Math.round(18 * Math.min(0.62, H * (style === STYLES.office ? 0.22 : 0.16)) / H));
+      const split = courses * 36 * 6;
+      wall.addGroup(0, split, 0);
+      wall.addGroup(split, wall.index.count - split, 1);
+      lining = new THREE.Mesh(wall, [plasterMat, accentMat]);
+    } else {
+      lining = new THREE.Mesh(wall, face === 'n' ? accentMat : plasterMat);
+    }
     lining.position.y = H / 2;
     g.add(lining);
-    g.add(box(d.len - 0.028, 0.08, 0.014, skirting, 0, 0.04, 0.007));
+    wallFinish(g, face, d.len, H, features);
+    g.add(box(d.len - 0.016, 0.022, 0.008, skirting, 0, 0.016, 0.004));
     const shadow = new THREE.Mesh(new THREE.PlaneGeometry(d.len, 0.35), edge);
     shadow.rotation.x = -Math.PI / 2;
     shadow.position.set(0, 0.003, 0.175);

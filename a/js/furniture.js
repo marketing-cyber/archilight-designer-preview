@@ -22,37 +22,39 @@ function stools(n, x0, x1, y, back) {
 
 const LAYOUTS = {
   living(L, W) {
-    const sw = clamp(L * 0.5, 1.6, 2.6), sd = 0.95, sy = GAP + sd / 2;
+    const sw = clamp(L * 0.56, 1.6, 2.85), sd = 0.95, sy = GAP + sd / 2;
     const cw = Math.min(1.2, sw * 0.55), cy = sy + sd / 2 + 0.45 + 0.3;
     const bd = Math.min(1.8, W * 0.4);
     return [
-      piece('rug', 'Rug', L / 2, sy + sd / 2 + Math.min(2, W - 1.4) / 2, Math.min(L - 1, sw + 0.6), Math.min(2, W - 1.4), 0.01),
+      piece('rug', 'Rug', L / 2, W * 0.47, Math.min(L - 0.9, sw + 1), Math.min(2.8, W - 0.65), 0.01),
       piece('sofa', 'Sofa', L / 2, sy, sw, sd, 0.78, false, { back: -1 }),
       piece('side-table', 'Side table', L / 2 - sw / 2 - 0.3, 0.3, 0.45, 0.45, 0.52, true),
       piece('side-table', 'Side table', L / 2 + sw / 2 + 0.3, 0.3, 0.45, 0.45, 0.52, true),
-      piece('coffee-table', 'Coffee table', L / 2, cy, cw, 0.6, 0.36, true),
+      piece('coffee-table', 'Coffee table', L / 2, cy, cw, 0.6, 0.33, true),
       piece('sideboard', 'Sideboard', L - GAP - 0.225, W - 0.5 - bd / 2, 0.45, bd, 0.72, true),
-      plant(0.4, W - 0.4, 1.7),
+      piece('lounge', 'Lounge chair', L / 2 - sw / 2 + 0.04, cy + 0.66, 0.88, 0.88, 0.75),
+      plant(L - 0.46, 1.28, 1.86),
     ];
   },
   bedroom(L, W) {
-    const bw = L < 2.8 ? 1.4 : 1.6, bd = 2.1;
+    const bw = L < 2.8 ? 1.4 : Math.min(1.84, L * 0.47), bd = 2.1;
     return [
-      piece('rug', 'Rug', L / 2, GAP + bd * 0.75, Math.min(L - 0.8, bw + 1), Math.min(W - 0.6, 1.6), 0.01),
+      piece('rug', 'Rug', L / 2, W / 2, Math.min(L - 0.7, bw + 1.2), Math.min(W - 0.6, 2.55), 0.01),
       piece('bed', 'Bed', L / 2, GAP + bd / 2, bw, bd, 0.55, false, { back: -1 }),
-      piece('nightstand', 'Bedside table', L / 2 - bw / 2 - 0.3, 0.25, 0.45, 0.4, 0.52, true),
-      piece('nightstand', 'Bedside table', L / 2 + bw / 2 + 0.3, 0.25, 0.45, 0.4, 0.52, true),
+      piece('nightstand', 'Bedside table', L / 2 - bw / 2 - 0.32, 0.36, 0.45, 0.4, 0.52, true),
+      piece('nightstand', 'Bedside table', L / 2 + bw / 2 + 0.32, 0.36, 0.45, 0.4, 0.52, true),
       piece('dresser', 'Chest of drawers', L - GAP - 0.25, W - 0.4 - 0.6, 0.5, 1.2, 0.85, true),
-      plant(0.4, W - 0.4, 1.3),
+      piece('bench', 'Bench', L / 2, 2.49, bw * 0.81, 0.43, 0.43),
+      plant(0.47, W - 0.45, 1.46),
     ];
   },
   kitchen(L, W) {
-    const iw = clamp(L * 0.45, 1.2, 2.4), iy = GAP + 0.6 + 1.1 + 0.45;
+    const iw = clamp(L * 0.54, 1.2, 2.6), iy = GAP + 0.6 + 1.1 + 0.45;
     return [
       piece('counter', 'Bench', L / 2, GAP + 0.3, L - 2 * GAP, 0.6, 0.9, true),
       piece('island', 'Island', L / 2, iy, iw, 0.9, 0.9, true),
-      ...stools(Math.max(1, Math.floor(iw / 0.6)), L / 2 - iw / 2, L / 2 + iw / 2, iy + 0.45 + 0.3, 1),
-      plant(0.4, W - 0.4, 1.2),
+      ...stools(Math.max(1, Math.floor(iw / 0.6)), L / 2 - iw / 2, L / 2 + iw / 2, iy + 0.45 + 0.27, 1),
+      plant(0.46, W - 0.44, 1.38),
     ];
   },
   dining(L, W) {
@@ -67,49 +69,74 @@ const LAYOUTS = {
       piece('dining-table', 'Dining table', L / 2, W / 2, tw, td, 0.75, true),
       ...chairs,
       piece('sideboard', 'Sideboard', L / 2, GAP + 0.225, Math.min(1.8, L * 0.4), 0.45, 0.78, true),
-      plant(0.4, W - 0.4, 1.6),
+      plant(L - 0.48, 0.5, 1.77),
     ];
   },
   office(L, W) {
-    const cols = Math.max(1, Math.min(4, Math.floor((L - 1) / 1.8)));
-    const rows = Math.max(1, Math.min(3, Math.floor((W - 1.2) / 1.8)));
+    const cols = clamp(Math.floor((L - 0.8) / 2.3), 1, 3);
+    const rows = W >= 5 ? 2 : 1;
     const out = [];
-    for (const y of spread(rows, 0.5, W - 1.0)) for (const x of spread(cols, 0.5, L - 0.5)) {
-      out.push(piece('desk', 'Desk', x, y, 1.4, 0.7, 0.74, true));
-      out.push(piece('task-chair', 'Chair', x, y + 0.35 + 0.35, 0.55, 0.55, 0.95, false, { back: 1 }));
+    // Leave a cross aisle behind the chairs and a wall library beyond it.
+    for (const y of spread(rows, 0.56, W - 0.75)) for (const x of spread(cols, 0.56, L - 0.56)) {
+      out.push(piece('desk', 'Desk', x, y, 1.62, 0.76, 0.74, true));
+      out.push(piece('task-chair', 'Chair', x, y + 0.73, 0.57, 0.57, 0.95, false, { back: 1 }));
     }
-    out.push(plant(0.35, W - 0.35, 1.6), plant(L - 0.35, W - 0.35, 1.6));
+    if (L >= 4) out.push(piece('library', 'Library', L / 2, 0.22, Math.min(6.4, L - 1.5), 0.34, 1.96));
+    out.push(plant(L - 0.46, 0.52, 1.79), plant(0.47, W - 0.5, 1.48));
     return out;
   },
   retail(L, W) {
-    const cols = Math.max(1, Math.min(3, Math.floor((L - 1.6) / 2.6)));
-    const rows = Math.max(1, Math.min(2, Math.floor((W - 1.6) / 2.4)));
-    const out = [piece('shelving', 'Wall shelving', L / 2, GAP + 0.2, L - 0.4, 0.4, 2)];
-    for (const y of spread(rows, 1.2, W - 0.4)) for (const x of spread(cols, 0.4, L - 0.4)) {
-      out.push(piece('display', 'Display plinth', x, y, 1.2, 0.8, 0.9, true));
+    const out = [piece('shelving', 'Wall shelving', L / 2, 0.25, L - 0.4, 0.4, 2.2)];
+    // Unequal groups of plinths leave a central walk through the gallery.
+    const cols = L >= 6 ? 2 : 1, rows = W >= 5.5 ? 2 : 1;
+    for (const [r, y] of spread(rows, 0.9, W - 0.4).entries()) {
+      for (const [c, x] of spread(cols, 0.33, L - 0.33).entries()) {
+        const long = r === c;
+        out.push(piece('display', 'Display plinth', x, y + (long ? -0.25 : 0.25),
+          long ? 1.86 : 1.02, 0.92, long ? 0.62 : 0.96, true, { variant: 2 * r + c }));
+      }
     }
-    out.push(plant(0.4, W - 0.4, 1.7));
+    if (L >= 7 && W >= 5.5) {
+      out.push(piece('display', 'Display plinth', L / 2, 1.36, 1.55, 0.75, 0.52, true, { variant: 4 }));
+    }
+    out.push(plant(L - 0.55, W * 0.53, 1.84));
     return out;
   },
   hospitality(L, W) {
-    const bw = Math.min(L * 0.5, 4), bx = GAP + bw / 2 + 0.4;
-    const cols = Math.max(1, Math.min(4, Math.floor((L - 0.6) / 1.8)));
-    const rows = Math.max(1, Math.min(3, Math.floor((W - 2.2) / 1.9)));
+    const bw = Math.min(L * 0.46, 4), bx = 0.45 + bw / 2;
     const out = [
       piece('bar', 'Bar counter', bx, GAP + 0.3, bw, 0.6, 1.05, true),
-      ...stools(Math.max(1, Math.floor(bw / 0.65)), bx - bw / 2, bx + bw / 2, GAP + 0.6 + 0.3, 1),
+      ...stools(Math.max(1, Math.floor(bw / 0.78)), bx - bw / 2, bx + bw / 2, 0.94, 1),
     ];
-    for (const y of spread(rows, 2.1, W - 0.1)) for (const x of spread(cols, 0.3, L - 0.3)) {
-      out.push(piece('cafe-table', 'Table', x, y, 0.75, 0.75, 0.75, true));
-      out.push(piece('chair', 'Chair', x, y - 0.65, 0.42, 0.42, 0.8, false, { back: -1 }));
-      out.push(piece('chair', 'Chair', x, y + 0.65, 0.42, 0.42, 0.8, false, { back: 1 }));
+    if (L >= 6 && W >= 4.8) {
+      const run = Math.min(5, L - bw - 1.7), mid = L - run / 2 - 0.55;
+      out.push(piece('banquette', 'Banquette', mid, 0.38, run, 0.66, 1.06));
+      for (const x of spread(Math.floor(run / 1.3), mid - run / 2, mid + run / 2)) {
+        out.push(piece('cafe-table', 'Table', x, 1.16, 0.72, 0.72, 0.75, true),
+          piece('chair', 'Chair', x, 1.87, 0.48, 0.48, 0.8, false, { back: 1 }));
+      }
     }
+    const cols = clamp(Math.floor(L / 2.5), 1, 4), rows = W >= 7 ? 2 : 1;
+    for (const [row, y] of spread(rows, W >= 4.8 ? 2.5 : 1.26, W - 0.22).entries()) {
+      for (const [i, x] of spread(cols, 0.37, L - 0.37).entries()) {
+        const cy = y + (i % 2 ? 0.18 : -0.18);
+        out.push(piece('cafe-table', 'Table', x, cy, 0.84, 0.84, 0.75, true));
+        // Turn alternating pairs across the room to open a route to the bar.
+        const across = (i + row) % 2 && L / cols >= 2.38;
+        for (const back of [-1, 1]) {
+          const offset = back * 0.74;
+          out.push(piece('chair', 'Chair', across ? x + offset : x, across ? cy : cy + offset,
+            0.48, 0.48, 0.8, false, { back, yaw: across ? Math.PI / 2 : 0 }));
+        }
+      }
+    }
+    out.push(plant(0.52, W - 0.52, 1.74));
     return out;
   },
   corridor(L, W) {
     return [
-      ...(W >= 1.2 ? [piece('rug', 'Runner', L / 2, W / 2 + (W >= 1.4 ? 0.15 : 0), L - 1.2, 0.7, 0.01)] : []),
-      ...(W >= 1.4 ? [piece('console', 'Console table', L / 2, GAP + 0.175, Math.min(1.2, L * 0.5), 0.35, 0.8, true)] : []),
+      ...(W >= 1.2 ? [piece('rug', 'Runner', L / 2, W / 2 + (W >= 1.4 ? 0.15 : 0), L - 1.2, Math.min(0.94, W - 0.65), 0.01)] : []),
+      ...(W >= 1.4 ? [piece('console', 'Console table', L / 2, GAP + 0.175, Math.min(1.65, L * 0.5), 0.35, 0.8, true)] : []),
     ];
   },
 };
@@ -124,6 +151,8 @@ export function furnitureFor(room, size) {
   const kept = [];
   for (const p of make(L, W)) {
     if (!fits(p, L, W)) continue;
+    if (['shelving', 'library', 'plant'].includes(p.kind)) p.h = Math.min(p.h, (size.height ?? 2.6) - 0.45);
+    if (p.kind === 'plant' && p.x < 0.8 && W >= 2.4 && Math.abs(p.y - W / 2) < Math.min(W * 0.225, 1.1) + 0.36) continue;
     if (p.kind !== 'rug' && kept.some((q) => q.kind !== 'rug' && overlaps(p, q))) continue;
     kept.push(p);
   }
@@ -142,14 +171,19 @@ export function wallFeatures(room, size, furniture) {
   }
   const anchor = ['sofa', 'bed', 'sideboard', 'console'].map((k) => furniture.find((f) => f.kind === k && f.y - f.d / 2 < 0.3)).find(Boolean);
   if (anchor) {
-    const above = anchor.kind === 'bed' ? 1.15 : anchor.h;
-    const hgt = Math.min(0.8, H - above - 0.5);
+    const bottom = anchor.kind === 'bed' ? 1.265 : anchor.h + 0.25;
+    const hgt = Math.min(room === 'bedroom' ? 0.72 : 1.04, H - bottom - 0.42);
     if (hgt >= 0.4) {
-      const w = r2(Math.min(1.2, anchor.w * 0.55, hgt * 1.5));
-      out.push({ kind: 'art', face: 'n', along: anchor.x, h: r2(above + 0.25 + hgt / 2), w, hgt: r2(hgt) });
+      const w = r2(Math.min(2.16, anchor.w * 0.9, hgt * 2.25));
+      out.push({ kind: 'art', face: 'n', along: anchor.x, h: r2(bottom + hgt / 2), w, hgt: r2(hgt) });
     }
-  } else if (room === 'office' && L >= 3) {
-    out.push({ kind: 'art', face: 'n', along: r2(L / 2), h: 1.6, w: 1.2, hgt: 0.8 });
+  }
+  const booth = furniture.find((f) => f.kind === 'banquette');
+  if (booth && H > 2.45) {
+    out.push({ kind: 'art', face: 'n', along: booth.x, h: 1.66, w: r2(booth.w * 0.72), hgt: 0.81 });
+  }
+  if (['office', 'retail', 'hospitality'].includes(room) && W >= 4) {
+    out.push({ kind: 'art', face: 'e', along: W * 0.55, h: 1.42, w: Math.min(3.2, W * 0.46), hgt: Math.min(1.4, H - 1.62) });
   }
   // A corridor reads as one with doors: two along each long wall (clear of the console and
   // its picture in the middle) and one at the far end.
