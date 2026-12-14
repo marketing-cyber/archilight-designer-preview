@@ -66,11 +66,16 @@ const wordHit = (e, w) => e.tokens.some((t) => t === w || (w.length >= 2 && /[a-
   || (w.length > 3 && w.endsWith('s') && t === w.slice(0, -1)))
   || (w.length >= 3 && /\d/.test(w) && e.codes.some((c) => c.includes(w)));
 const codeHit = (e, code) => code.length >= 3 && /\d/.test(code) && e.codes.some((c) => c.includes(code));
+const DIM_WORD = /^(dim|dims|dimmable|dimmer|dimmers|dimming|dali|dali2|casambi|triac|phase|0 ?10v|1 ?10v|dimmed)$/;
+export const isDimQuery = (q) => norm(q).split(' ').some((w) => DIM_WORD.test(w));
 // A colour temperature in the query ("3000K", "3000 k", "2700"): only families that come in it.
 const CCT_WORD = /^(2[2-9]\d\d|[3-5]\d\d\d|6[0-5]\d\d)k?$/;
 export function search(query, filter = 'all') {
   let normalized = norm(query);
   let words = normalized.split(' ').filter(Boolean);
+  // Dimming words: every light can be asked for with dimming (the catalogue has no dimming data), so
+  // they do not narrow the list; the planner shows a note instead (dimNote).
+  if (words.some((w) => DIM_WORD.test(w))) { words = words.filter((w) => !DIM_WORD.test(w)); normalized = words.join(' '); }
   const ccts = words.filter((w) => CCT_WORD.test(w)).map((w) => Number(w.replace('k', '')));
   if (ccts.length) {
     words = words.filter((w, i) => !CCT_WORD.test(w) && !(w === 'k' && CCT_WORD.test(words[i - 1] || '')));

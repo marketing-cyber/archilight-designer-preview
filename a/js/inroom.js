@@ -85,6 +85,7 @@ export function quoteText(L, url = '') {
     ]),
     '',
     'Suggested parts list:',
+    ...(L.lights.length ? ['(Lights: the catalogue code is per model. Finish, colour temperature and beam are chosen per light and written on each line, so the same code can appear twice. Archilight confirms the full order code for each.)'] : []),
     ...partRows(L).map((x) => `- ${x.qty} × ${x.name}${x.code ? ` [${x.code}]` : ''}: ${x.why}`),
     '',
     ...(level && !levelIssue ? [`Light level: about ${level}, about right.`, ''] : []),

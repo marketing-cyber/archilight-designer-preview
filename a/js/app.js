@@ -1,6 +1,6 @@
 // Plan a KC M7 track system in a 3D room: pick a room, add tracks on the ceiling or a wall, put
 // lights on them, and see what is in the room. The layout is js/m7/layout.js (millimetres).
-import { ROOMS } from './rooms.js';
+import { ROOMS, LIMITS } from './rooms.js';
 import * as C from './catalog.js';
 import * as T from './tracks.js';
 import { trackRows, partRows, quoteText, issueWhere } from './inroom.js';
@@ -253,9 +253,15 @@ function setSize(field, value) {
   const L = app.state;
   if (!Number.isFinite(value)) return render();
   const next = T.setRoomSize(L, { [field]: value });
+  // A size outside the limits is set to the nearest one that works, and says so.
+  const [lo, hi] = field === 'height' ? LIMITS.height : LIMITS.side;
+  const word = { length: 'Length', width: 'Width', height: 'Height' }[field] || 'Size';
+  const clamped = value < lo || value > hi ? `${word} goes from ${lo} to ${hi} m, so it is set to ${value < lo ? lo : hi} m.` : '';
   const fitted = T.fittedNotice(L, next);
-  commit(next, [], { hint: fitted ? { text: fitted } : null });
-  if (fitted) toast(fitted, { see: false });
+  const text = [clamped, fitted].filter(Boolean).join(' ');
+  if (next === L || JSON.stringify(next.room) === JSON.stringify(L.room)) { render(); if (text) { app.hint = { text }; renderHint(); } return undefined; }
+  commit(next, [], { hint: text ? { text } : null });
+  if (clamped) toast(clamped, { see: false });
   return undefined;
 }
 
@@ -563,7 +569,10 @@ function renderResults() {
     box.innerHTML = `<p class="muted empty-results">No match for “${esc(app.query)}”. <button type="button" class="link" data-action="clear-search">Show all</button></p>`;
     return;
   }
-  const note = /\bdown ?lights?\b/i.test(q) ? '<p class="search-note">M7 has no recessed downlights. These track spotlights shine straight down and do the same job.</p>' : '';
+  const note = [
+    /\bdown ?lights?\b/i.test(q) ? 'M7 has no recessed downlights. These track spotlights shine straight down and do the same job.' : '',
+    C.isDimQuery(q) ? 'Dimming (for example DALI) is set by the power supply and the version of each light, not by the model you pick here. All these lights are shown: say you want dimming, and which kind, in your enquiry, and Archilight confirms it.' : '',
+  ].filter(Boolean).map((t) => `<p class="search-note">${esc(t)}</p>`).join('');
   box.innerHTML = `${note}<div class="card-grid">${shapes.map(shapeCard).join('')}${soar.join('')}</div>${lights.length ? `<div class="series-list">${lights.map((e) => seriesRow(e, inRoom.has(e.id), codesInRoom, Boolean(q) || app.openSeries.has(e.id))).join('')}</div>` : ''}`;
 }
 
@@ -821,6 +830,12 @@ function placeTools() {
     top = (y0 + y1) / 2 - h / 2;
     left = x1 + gap + w <= box.width - 8 ? x1 + gap : x0 - gap - w;
   } else top = (y0 + y1) / 2 > (lo + hi) / 2 ? lo : hi - h;        // no room: the edge further from it
+  // Aiming a light, or picking its beam: the bar goes to the side away from the light, below the
+  // top row, so the pool of light being adjusted stays in view.
+  if (ref?.type === 'light' && ['aim', 'beam'].includes(app.panel)) {
+    left = (x0 + x1) / 2 > box.width / 2 ? 16 : box.width - w - 16;
+    top = lo + 112;
+  }
   left = Math.min(Math.max(8, left), box.width - w - 8);
   top = Math.min(Math.max(lo, top), Math.max(lo, hi - h));
   // Never over the zoom buttons: to their left when they would meet.
@@ -1058,7 +1073,8 @@ const mText = (mm) => (mm / 1000).toFixed(2).replace(/\.?0+$/, '');
 function renderRoomLine() {
   const el = $('#room-line'), r = app.state.room, x = ROOMS[r.key];
   if (!el || !x) return;
-  const sample = x.size.every((v, i) => Math.abs(v * 1000 - [r.length, r.width, r.height][i]) < 1);
+  // A plan opened from a link is someone's own room, even at the sample size.
+  const sample = !app.fromLink && x.size.every((v, i) => Math.abs(v * 1000 - [r.length, r.width, r.height][i]) < 1);
   const html = `${icon('size')}<span>${sample ? `Sample ${esc(x.label.toLowerCase())}` : `Your ${esc(x.label.toLowerCase())}`} · ${mText(r.length)} × ${mText(r.width)} m</span><button type="button" class="link" data-action="room-size">${sample ? 'Set your size' : 'Change'}</button>`;
   if (el.innerHTML !== html) el.innerHTML = html;
 }
@@ -1126,6 +1142,7 @@ function renderBars() {
 function setTab(tab, { focus = false } = {}) {
   app.tab = ['list', 'room'].includes(tab) ? tab : 'add';
   if (tab !== 'room') app.roomAsk = null;
+  if (app.tab !== 'add') setCompact(false);
   if (app.itemOpen) { app.itemOpen = false; renderItem(); } // a tab tapped from Item options: back to the tabs
   renderBars();
   if (focus) $(`#tab-${app.tab}`).focus();
@@ -1161,6 +1178,7 @@ function partsHtml() {
   return `<div class="parts" id="parts"${app.partsOpen ? '' : ' hidden'}>
     <ul class="parts-list">${parts.map((x) => `<li><span class="qty">${x.qty} ×</span><span><span class="part-name">${esc(x.name)}</span>${code(x.code)}<small class="why">${esc(x.why)}</small></span></li>`).join('')}</ul>
     <p class="muted small">Tracks come in 1, 2 and 3 m pieces and are cut to length on site. Lines marked “to be confirmed” are our best guess until Archilight checks them.</p>
+    ${app.state.lights.length ? '<p class="muted small">A light’s code is per model: its finish, colour temperature and beam are on its line, so one code can show twice. Archilight confirms the full order code.</p>' : ''}
   </div>`;
 }
 
@@ -1398,6 +1416,7 @@ function pickRoom(key, how = null) {
   const L0 = app.state;
   if (!how && (L0.tracks.length || L0.lights.length)) { app.roomAsk = key; return renderRoomAsk(); }
   app.roomAsk = null; renderRoomAsk();
+  app.fromLink = false;
   if (how === 'new') { app.selected = null; commit(T.roomLayout(key), [], { hint: { text: `New ${ROOMS[key].label.toLowerCase()}. Add a track to start.` } }); app.view3d?.resetView(); return; }
   const next = T.pickRoom(app.state, key);
   const fitted = T.fittedNotice(app.state, next);
@@ -1685,7 +1704,8 @@ function init() {
   document.addEventListener('pointerdown', cardDown);
   window.addEventListener('scroll', () => {
     if (window.scrollY < 160) app.compactFrom = 0;
-    if (!app.compact && !app.selected && !app.card && narrow() && window.scrollY > Math.max(160, app.compactFrom || 0)) setCompact(true);
+    // Only while browsing the Add list: the List and Room tabs keep the whole room in view.
+    if (!app.compact && !app.selected && !app.card && narrow() && app.tab === 'add' && window.scrollY > Math.max(160, app.compactFrom || 0)) setCompact(true);
   }, { passive: true });
   $('#show-room').addEventListener('click', () => setCompact(false));
   $('#view3d').addEventListener('pointerdown', () => setCompact(false));
@@ -1759,6 +1779,9 @@ function init() {
   const hash = location.hash.slice(1);
   if (hash.startsWith('p=')) {
     const r = decodeState(hash.slice(2));
+    app.fromLink = true;
+    // A shared plan with lights opens in the evening view, so the lights show.
+    if (r.layout.lights.length) { app.dayPref = false; app.dayHinted = true; }
     commit(r.layout, r.notice ? [r.notice] : [], { record: false });
     return;
   }

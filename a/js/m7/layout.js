@@ -154,10 +154,14 @@ function placeRuns(L, was) {
     // Scaled down: about 0.3 m (10% of a small room) from the walls, never under the clearance.
     const gap = (side) => Math.max(C, Math.min(300, Math.round(side * 0.1 / 50) * 50));
     const roomU = N.length - 2 * gap(N.length), roomV = N.width - 2 * gap(N.width);
-    let k = curved ? 1 : Math.min(1, w ? roomU / w : 1, h ? roomV / h : 1);
+    // A shape the room shrank earlier remembers its size (natMm, while still at fitMm): a bigger
+    // room grows it back towards that size. A length changed by hand since then is kept.
+    const grown = pieces.every(t => t.natMm > t.lengthMm && t.fitMm === t.lengthMm) ? Math.max(...pieces.map(t => t.natMm / t.lengthMm)) : 1;
+    let k = curved ? 1 : Math.min(grown, w ? roomU / w : Infinity, h ? roomV / h : Infinity);
     // Not even 0.3 m sides would fit: left at its size (rules.js flags it).
     if (k < 1 && pieces.some(t => Math.round((t.lengthMm * k) / LENGTH_STEP_MM) * LENGTH_STEP_MM < MIN_TRACK_MM)) k = 1;
     const sc = x => (k === 1 ? x : Math.floor((x * k) / LENGTH_STEP_MM + 1e-9) * LENGTH_STEP_MM);
+    const nat = t => (t.natMm > t.lengthMm && t.fitMm === t.lengthMm ? t.natMm : t.lengthMm);
     const w2 = sc(w), h2 = sc(h);
     // The middle at the same share of the room, then kept inside the clearances where it fits.
     const place = (c, oldSize, newSize, span) => {
@@ -167,8 +171,11 @@ function placeRuns(L, was) {
     const nu0 = place(u0 + w / 2, was.length, N.length, w2), nv0 = place(v0 + h / 2, was.width, N.width, h2);
     const moved = new Map(seg.map(({ t, a, b }) => {
       const A = { u: nu0 + sc(a.u - u0), v: nv0 + sc(a.v - v0) }, B = { u: nu0 + sc(b.u - u0), v: nv0 + sc(b.v - v0) };
-      const len = Math.max(MIN_TRACK_MM, Math.abs(t.axis === 'u' ? B.u - A.u : B.v - A.v));
-      return [t.id, { ...t, u: A.u, v: A.v, lengthMm: len }];
+      let len = Math.max(MIN_TRACK_MM, Math.abs(t.axis === 'u' ? B.u - A.u : B.v - A.v));
+      if (k === grown && grown > 1) len = Math.min(len, nat(t));
+      const { natMm, fitMm, ...rest } = t;
+      const full = nat(t);
+      return [t.id, { ...rest, u: A.u, v: A.v, lengthMm: len, ...(len < full ? { natMm: full, fitMm: len } : {}) }];
     }));
     out = {
       ...out,
@@ -635,10 +642,10 @@ export function encodeLayout(L) {
   const r = L.room;
   return toBase64Url(JSON.stringify({
     v: 6,
-    r: [r.key, r.length, r.width, r.height, r.ceiling, r.walls, r.openings.map(o => [o.wall, o.u0, o.u1, o.v0, o.v1])],
+    r: [r.key, r.length, r.width, r.height, r.ceiling, r.walls, r.openings.map(o => [o.wall, o.u0, o.u1, o.v0, o.v1, ...(o.kind ? [o.kind] : [])])],
     t: L.tracks.map(t => [t.id, t.surface, t.type, t.finish, t.u, t.v, t.axis, t.lengthMm, t.dropMm,
       t.links.map(k => (k.corner === 'curve' ? [k.to, k.end, k.corner, k.curve, k.turn, k.toEnd] : [k.to, k.end, k.corner])),
-      ...(t.stand ? [[t.stand.model, t.stand.y]] : [])]),
+      ...(t.stand || t.natMm ? [t.stand ? [t.stand.model, t.stand.y] : null] : []), ...(t.natMm ? [[t.natMm, t.fitMm]] : [])]),
     l: L.lights.map(l => [l.id, l.track, l.offsetMm, l.code, l.finish, l.aim, l.tiltDeg, l.dropMm ?? null, l.cct ?? null, l.beamDeg ?? null, l.panDeg ?? null]),
   }));
 }
@@ -661,14 +668,14 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
     walls: ['plasterboard', 'masonry'].includes(walls) ? walls : 'plasterboard',
     openings: [] };
   for (const o of Array.isArray(openings) ? openings : []) {
-    const [wall, u0, u1, v0, v1] = Array.isArray(o) ? o : [];
+    const [wall, u0, u1, v0, v1, kind] = Array.isArray(o) ? o : [];
     if (['n', 'e', 's', 'w'].includes(wall) && [u0, u1, v0, v1].every(ok) && u0 >= 0 && v0 >= 0
-        && u0 < u1 && v0 < v1) room.openings.push({ wall, u0, u1, v0, v1 });
+        && u0 < u1 && v0 < v1) room.openings.push({ wall, u0, u1, v0, v1, ...(kind === 'units' ? { kind } : {}) });
     else dropped = true;
   }
   const tracks = [];
   for (const t of p.t) {
-    const [id, surface, type, finish, u, v, axis, lengthMm, dropMm, links, stand] = Array.isArray(t) ? t : [];
+    const [id, surface, type, finish, u, v, axis, lengthMm, dropMm, links, stand, grown] = Array.isArray(t) ? t : [];
     const standOk = surface === 'stand' && type === 'M7O' && Array.isArray(stand) && soarByModel(stand[0]) && ok(stand[1]);
     if (typeof id !== 'string' || !(SURFACES.includes(surface) || standOk) || !TRACK_TYPES.includes(type) || (type === 'M7O' && !standOk)
         || !['u', 'v'].includes(axis) || ![u, v, lengthMm].every(ok) || tracks.some(x => x.id === id)) {
@@ -680,7 +687,8 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
     if (!finishOk || !dropOk) dropped = true;
     tracks.push({ id, surface, type, finish: finishOk ? finish : finishes[0].code, u, v, axis,
       lengthMm: roundLength(lengthMm), dropMm: type !== 'M7H' ? 0 : dropOk ? dropMm : DEFAULT_DROP_MM,
-      links: Array.isArray(links) ? links : [], ...(standOk ? { stand: { model: stand[0], y: stand[1] } } : {}) });
+      links: Array.isArray(links) ? links : [], ...(standOk ? { stand: { model: stand[0], y: stand[1] } } : {}),
+      ...(Array.isArray(grown) && ok(grown[0]) && ok(grown[1]) ? { natMm: grown[0], fitMm: grown[1] } : {}) });
   }
   const ids = new Set(tracks.map(t => t.id));
   for (const t of tracks) {

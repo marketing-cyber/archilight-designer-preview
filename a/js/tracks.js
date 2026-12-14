@@ -43,7 +43,13 @@ export function openingsFor(roomKey, size) {
     const flip = f.face === 's' ? size.length : f.face === 'w' ? size.width : null;
     const mid = flip == null ? f.along : flip - f.along;
     return { wall: f.face, u0: mm(mid - f.w / 2), u1: mm(mid + f.w / 2), v0: mm(f.h - f.hgt / 2), v1: mm(f.h + f.hgt / 2) };
-  });
+  }).concat(unitsFor(roomKey, size, mm));
+}
+// Kitchen units on the back wall (bench, wall cupboards and rangehood, up to 1.3 m above the bench):
+// a wall track must not run behind them.
+function unitsFor(roomKey, size, mm) {
+  return furnitureFor(roomKey, size).filter((p) => p.kind === 'counter' && p.y - p.d / 2 < 0.3)
+    .map((p) => ({ wall: 'n', u0: mm(p.x - p.w / 2), u1: mm(p.x + p.w / 2), v0: 0, v1: mm(Math.min(size.height - 0.1, p.h + 1.3)), kind: 'units' }));
 }
 
 const withOpenings = (L) => ({ ...L, room: { ...L.room, openings: openingsFor(L.room.key, sizeM(L)) } });

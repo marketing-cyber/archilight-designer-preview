@@ -37,6 +37,7 @@ export const MESSAGES = {
     ? 'Keep the track at least 10 cm from the wall.'
     : 'Keep the track at least 10 cm from the corners, ceiling and floor.'),
   opening: () => 'This track crosses or comes too close to a window or door. Keep it 30 cm away.',
+  units: () => 'This track runs behind the kitchen units (bench, wall cupboards, rangehood). Move it to another wall, or onto the ceiling.',
   'recess-surface': s => `Recessed track needs a plasterboard ${s}. Choose surface track instead.`,
   'wall-suspended': () => 'Hanging track goes on the ceiling only.',
   'head-height': () => `The hanging track is lower than ${metres(HEAD_HEIGHT_MM)}. Shorten the drop.`,
@@ -83,10 +84,11 @@ function checkPlacement(L, t, out) {
     const wall = t.surface.slice(5);
     const [u0, u1] = along === 'u' ? [a0, a1] : [c, c];
     const [v0, v1] = along === 'v' ? [a0, a1] : [c, c];
-    const hit = L.room.openings.some(o => o.wall === wall
-      && u0 < o.u1 + CLEAR_OPENING_MM && u1 > o.u0 - CLEAR_OPENING_MM
-      && v0 < o.v1 + CLEAR_OPENING_MM && v1 > o.v0 - CLEAR_OPENING_MM);
-    if (hit) out.push(issue('opening', 'problem', where, MESSAGES.opening()));
+    const hits = L.room.openings.filter(o => o.wall === wall
+      && u0 < o.u1 + (o.kind ? 0 : CLEAR_OPENING_MM) && u1 > o.u0 - (o.kind ? 0 : CLEAR_OPENING_MM)
+      && v0 < o.v1 + (o.kind ? 0 : CLEAR_OPENING_MM) && v1 > o.v0 - (o.kind ? 0 : CLEAR_OPENING_MM));
+    if (hits.some(o => !o.kind)) out.push(issue('opening', 'problem', where, MESSAGES.opening()));
+    if (hits.some(o => o.kind === 'units')) out.push(issue('opening', 'problem', where, MESSAGES.units()));
   }
 }
 
