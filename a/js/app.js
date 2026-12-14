@@ -304,7 +304,7 @@ function standEditor(t) {
   }).join('');
   return `<div class="editor track-editor stand-editor" role="group" aria-label="${esc(`Selected: ${T.trackName(t)}`)}">
     <p class="editor-name"><span class="track-no" aria-hidden="true">${T.runNo(L, t.id)}</span>${esc(trackNo(L, t.id))} ${finishDot(t.finish)}</p>
-    <p class="muted small">Soar ${esc(s.model)} · track ${metres(t.lengthMm)} m up the pole · plugs into a wall socket</p>
+    <p class="muted small">Torchere ${esc(s.sku)} · track ${metres(t.lengthMm)} m up the pole · plugs into a wall socket</p>
     <div class="pick-label"><span id="stand-base">Base</span></div>
     <div class="pick-cards" role="group" aria-labelledby="stand-base">${bases}</div>
     <div class="pick-label"><span id="stand-height">Height</span></div>
@@ -383,7 +383,7 @@ function mountCards(chosen, attrs, label, id, whyNot = () => null) {
 // its total length, its colour.
 // A track's head in the List: its number, name, how it is fitted and how long (tap to pick it).
 const MOUNT_WORD = Object.fromEntries(MOUNT_CARDS.map((c) => [c.type, c.name]));
-const trackChip = (r, t, sel) => `<button type="button" class="track-chip" data-track="${r.id}" data-action="select-track" aria-pressed="${sel}" aria-label="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}" title="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}"><span class="track-no" aria-hidden="true">${T.runNo(app.state, r.id)}</span><span class="track-title"><b>${esc(trackNo(app.state, r.id))}</b><small>${esc(isStand(t) ? 'Floor lamp' : T.mountOf(t.type).word)}${t.surface && t.surface !== 'ceiling' && !isStand(t) ? ' on a wall' : ''} · ${metres(r.lengthMm)} m${app.state.tracks.some((x) => r.pieces.includes(x.id) && x.links.some((k) => k.corner === 'curve')) ? ' · curved' : ''}</small></span></button>`;
+const trackChip = (r, t, sel) => `<button type="button" class="track-chip" data-track="${r.id}" data-action="select-track" aria-pressed="${sel}" aria-label="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}" title="${esc(`${trackNo(app.state, r.id)}: ${r.name}`)}"><span class="track-no" aria-hidden="true">${T.runNo(app.state, r.id)}</span><span class="track-title"><b>${esc(trackNo(app.state, r.id))}</b><small>${esc(isStand(t) ? 'Floor lamp' : T.mountOf(t.type).word)}${t.surface && t.surface !== 'ceiling' && !isStand(t) ? ` on the ${T.SURFACE_NAMES[t.surface].toLowerCase()}` : ''} · ${metres(r.lengthMm)} m${app.state.tracks.some((x) => r.pieces.includes(x.id) && x.links.some((k) => k.corner === 'curve')) ? ' · curved' : ''}</small></span></button>`;
 
 const ICON = { prev: icon('prev'), next: icon('next'), check: icon('check') };
 // Simple drawings per light type: only if a catalogue photo is missing (js/m7/photos.js).
@@ -491,7 +491,7 @@ const START_CARD = `<span class="start-card">
   <span class="start-steps">${START_STEPS.map(([ic, t], i) => `<span class="start-step"><span class="start-no">${i + 1}</span>${icon(ic)}<span>${t}</span></span>`).join('<span class="start-arrow" aria-hidden="true">›</span>')}</span>
 </span>`;
 const catNow = () => (app.query.trim() ? null : app.cat || (app.state.tracks.length ? 'spot' : 'tracks'));
-const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceiling-wall': '2 + 2 m', 'soft-corner': 'Rounded corner, 90°', 'u-shape': 'Turns back, 180°' };
+const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '2 × 2 m · 4 pieces', 'ceiling-wall': '2 + 2 m', 'soft-corner': 'Rounded corner, 90°', 'u-shape': 'Turns back, 180°' };
 // What each shape is for, in plain words (the (i) on its card).
 const SHAPE_USE = {
   straight: 'One line of lights, e.g. over a table, a bench or a corridor.',
@@ -555,12 +555,12 @@ function shapeCard(c) {
 // The Soar floor lamp in the Tracks category: a pole with its own track, standing on the floor.
 const soarHit = (q) => C.norm(q).split(' ').filter(Boolean).every((w) => C.norm('soar floor lamp standing pole stand').split(' ').some((t) => t.startsWith(w)));
 function soarCard() {
-  const info = popText('<b>Soar floor lamp</b>', 'A pole on a base with a track up its front for heads (spots and small lights). Its power supply is built in: it plugs into a wall socket.',
-    'Round, slim or square base; 1.81 or 2.31 m tall; matte white or black.', 'Order codes to be confirmed by Archilight.');
-  return `<div class="result-wrap"><button type="button" class="result track-card" data-add-stand="SR0101" aria-label="Add a Soar floor lamp">
+  const info = popText('<b>Torchere floor lamp</b>', 'A pole on a base with a track up its front for heads (spots and small lights). Its power supply is built in: it plugs into a wall socket.',
+    'Round, slim or square base; 1.81 or 2.31 m tall; matte white or black.', 'Order codes KC-TC-… (one per base and height).');
+  return `<div class="result-wrap"><button type="button" class="result track-card" data-add-stand="SR0101" aria-label="Add a Torchere floor lamp">
       <span class="result-photo"><img src="assets/m7/soar/soar-round.webp" alt="" loading="lazy" decoding="async"></span>
-      <span class="result-text"><span class="result-name">Soar</span><small>1.81 or 2.31 m</small></span>
-    </button>${infoButton('soar', 'About the Soar floor lamp', info, { cls: 'result-info' })}</div>`;
+      <span class="result-text"><span class="result-name">Torchere</span><small>1.81 or 2.31 m</small></span>
+    </button>${infoButton('soar', 'About the Torchere floor lamp', info, { cls: 'result-info' })}</div>`;
 }
 
 function renderResults() {
@@ -767,7 +767,7 @@ function toolsHtml() {
       ? `${tool('base', 'Base', open('base'))}${tool('height', 'Height', open('height'))}${many ? tool('even', 'Space evenly') : ''}${tool('copy', 'Copy')}`
       : `${tool('fitting', 'Fitting', open('fitting'))}${sizeKey}${curve ? tool('curve', 'Curve', open('curve')) : ''}${many ? tool('even', 'Space evenly') : ''}${run ? (flat ? tool('turn', 'Turn') : '') : `${tool('turn', 'Turn')}${tool('copy', 'Copy')}`}`;
     const s = stand && soarByModel(t.stand.model);
-    const title = stand ? `${trackNo(L, t.id)} · Soar ${s.model} · ${(s.heightMm / 1000).toFixed(2)} m`
+    const title = stand ? `${trackNo(L, t.id)} · Torchere ${s.sku} · ${(s.heightMm / 1000).toFixed(2)} m`
       : `${trackNo(L, t.id)} · ${T.runName(L, t.id)}`;
     const p = app.panel;
     const panel = p === 'fitting' && !stand ? `<div class="tool-panel">${mountCards(t.type, `data-track="${t.id}" data-mount`, 'Fitting', 'edit-mount', (type) => T.runMountWhyNot(L, t.id, type))}</div>`
@@ -939,7 +939,7 @@ function card(L = app.state) {
 
 // The light level as a tip on the room picture (top left): a plain sentence (a bit dark / about
 // right / brighter than needed) and "Rough guide only". Tap it for the numbers and what to do.
-const BAND_TIP = { dim: 'The room looks a bit dark', ok: 'Light looks about right', bright: 'Brighter than it needs' };
+const BAND_TIP = { dim: 'The room looks a bit dark', ok: 'Light looks about right', bright: 'Brighter than it needs', patchy: 'Some of the room is dark' };
 function lightChipHtml() {
   const c = card();
   if (!c) return '';
@@ -949,7 +949,7 @@ function lightChipHtml() {
   const more = c.band === 'ok' ? 'Details' : 'How to improve';
   const details = popText(
     `<b>${esc(tip)}</b>`,
-    `About ${esc(c.numbers)}.`,
+    `About ${esc(c.numbers)}.${Number.isFinite(c.cover) ? ` About ${c.cover}% of the room is near a pool of light.` : ''}`,
     c.advice ? `<b>${c.band === 'ok' ? 'Tip' : 'How to improve'}:</b> ${esc(c.advice)}` : '',
     app.day ? 'The picture shows daylight now. This estimate counts your lights only: turn Daylight off to see them in the evening.' : '',
     '<small class="pop-note">Rough guide only: an estimate to guide you, not a lighting calculation. Real light depends on the room, its surfaces and where the lights point. Archilight can help with any plan.</small>');
@@ -1206,7 +1206,7 @@ function partsHtml() {
   return `<div class="parts" id="parts"${app.partsOpen ? '' : ' hidden'}>
     <ul class="parts-list">${parts.map((x) => `<li><span class="qty">${x.qty} ×</span><span><span class="part-name">${esc(x.name)}</span>${code(x.code)}<small class="why">${esc(x.why)}</small></span></li>`).join('')}</ul>
     <p class="muted small">Tracks come in 1, 2 and 3 m pieces and are cut to length on site. Lines marked “to be confirmed” are our best guess until Archilight checks them.</p>
-    ${app.state.lights.length ? '<p class="muted small">A light’s code is per model: its finish, colour temperature and beam are on its line, so one code can show twice. Archilight confirms the full order code.</p>' : ''}
+    ${app.state.lights.length ? '<p class="muted small">Codes are Archilight SKUs, one per model: a light’s finish, colour temperature and beam are on its line, so one SKU can show twice.</p>' : ''}
   </div>`;
 }
 

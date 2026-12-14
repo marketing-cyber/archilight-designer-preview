@@ -2,8 +2,10 @@
 // mains power supply built in. In a layout it is a track like any other ({ type: 'M7O', surface: 'stand' })
 // so heads go on it, move along it and show in the list the same way; its place on the floor is
 // (u = x, stand.y), its track runs up from v (height from the floor, mm).
-// Catalogue gaps (to be confirmed by KC): no order codes; the track's length on the pole; which heads fit
+// Sold by Archilight as the Torchere (PIM SKUs in pim.js). Catalogue gaps (to be confirmed by KC): the track's length on the pole; which heads fit
 // (taken as every track head that is not a pendant); the third base's size.
+
+import { pimSku } from './pim.js';
 
 export const SOAR = [
   { model: 'SR0001', base: 'round', heightMm: 1810 },
@@ -12,7 +14,7 @@ export const SOAR = [
   { model: 'SR1101', base: 'plate', heightMm: 2310 },
   { model: 'SR2001', base: 'square', heightMm: 1810 },
   { model: 'SR2101', base: 'square', heightMm: 2310 },
-];
+].map(s => ({ ...s, sku: pimSku(s.model) })).filter(s => s.sku);
 // Base footprints (mm, across x and along y as placed) and the column standing on it.
 export const SOAR_BASES = {
   round: { name: 'Round base', line: 'Round 32 cm base with a short column.', w: 320, d: 320, column: { w: 80, d: 80, h: 300, round: true } },

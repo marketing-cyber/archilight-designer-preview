@@ -1,3 +1,4 @@
+import { TRACKS } from './catalog.js';
 // Simple line drawings for both M7 planners: how a track is fitted (a slice through the ceiling) and
 // the ready-made track shapes (a plan of the ceiling with the track drawn on it). Inline SVG strings, one
 // style: ink lines, soft grey fills, the track in black. 96 x 64, crisp at 2x.
@@ -30,13 +31,15 @@ const MOUNT_BODY = {
 };
 
 // The four ways to fit an M7 track (TRACKS in catalog.js), in the order they are offered.
-export const MOUNT_CARDS = [
+const ALL_MOUNT_CARDS = [
   { type: 'M7A', name: 'On the surface', line: 'Easy to fit on any ceiling', label: 'A track fixed on the ceiling surface' },
   { type: 'M7E', name: 'Recessed', line: 'Sits inside the ceiling', label: 'A track set up in a channel in the ceiling, its trim showing below the ceiling' },
   { type: 'M7T', name: 'Plastered in', line: 'Flush, plaster finish, built in', label: 'A track plastered in, flush with the ceiling, no trim showing' },
   { type: 'M7H', name: 'Hanging', line: 'Hangs below a high ceiling', label: 'A track hanging on two wires below the ceiling' },
 ];
-export const mountDrawing = (type, label = MOUNT_CARDS.find((c) => c.type === type)?.label) => svgOf(`<g transform="translate(0 5)">${MOUNT_BODY[type] || MOUNT_BODY.M7A}</g>`, label);
+// Only the track types the PIM sells.
+export const MOUNT_CARDS = ALL_MOUNT_CARDS.filter((c) => !TRACKS.find((t) => t.type === c.type)?.hidden);
+export const mountDrawing = (type, label = ALL_MOUNT_CARDS.find((c) => c.type === type)?.label) => svgOf(`<g transform="translate(0 5)">${MOUNT_BODY[type] || MOUNT_BODY.M7A}</g>`, label);
 
 // ---- Shapes: the ceiling seen from below, as a plan; the track a bold black line -------------------
 // One clean style for every shape: a soft ceiling panel, the track drawn on it, ends rounded.
@@ -54,7 +57,7 @@ const SHAPE_BODY = {
 export const SHAPE_CARDS = [
   { shape: 'straight', name: 'Straight', label: 'A straight track across the ceiling' },
   { shape: 'l', name: 'L shape', label: 'Two tracks joined in an L on the ceiling' },
-  { shape: 'rectangle', name: 'Rectangle', label: 'Four tracks joined in a rectangle on the ceiling' },
+  { shape: 'rectangle', name: 'Square', label: 'Four tracks joined in a closed square on the ceiling' },
   { shape: 'ceiling-wall', name: 'Ceiling to wall', label: 'A track along the ceiling that turns down the wall' },
   { shape: 'soft-corner', name: 'Soft corner', label: 'Two tracks joined by a wide curved piece that turns a corner on the ceiling' },
   { shape: 'u-shape', name: 'U shape', label: 'Two tracks joined by a curved piece that turns back on the ceiling' },

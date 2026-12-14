@@ -27,7 +27,7 @@ export const END_CAP_MM = 5;
 // 26-50 mm on the drawings, so ends further apart than the longest leg plus 10 mm leave a gap.
 export const CORNER_GAP_MM = 60;
 
-const PLAIN_TYPE = { M7O: 'the Soar floor lamp', M7A: 'surface', M7E: 'recessed', M7T: 'recessed', M7H: 'hanging' };
+const PLAIN_TYPE = { M7O: 'the Torchere floor lamp', M7A: 'surface', M7E: 'recessed', M7T: 'recessed', M7H: 'hanging' };
 const profileOf = type => TRACKS.find(t => t.type === type)?.profile ?? { w: 0, h: 0 };
 const metres = mm => `${plainMetres(mm)} m`;
 

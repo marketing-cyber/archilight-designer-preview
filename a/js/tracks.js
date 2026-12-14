@@ -16,12 +16,14 @@ import { addShape, keepClear } from './m7/shapes.js';
 import { check } from './m7/rules.js';
 import { fixturesForCalc } from './m7/light.js';
 
-export const MOUNTS = [
+const ALL_MOUNTS = [
   { type: 'M7A', label: 'Surface', word: 'Surface track' },
   { type: 'M7E', label: 'Recessed (E)', word: 'Recessed track' },
   { type: 'M7T', label: 'Recessed (T)', word: 'Recessed track' },
   { type: 'M7H', label: 'Hanging', word: 'Hanging track' },
 ];
+// Only the track types the PIM sells (M7T, plastered in, is not in it).
+export const MOUNTS = ALL_MOUNTS.filter((m) => !TRACKS.find((t) => t.type === m.type)?.hidden);
 export const SURFACE_NAMES = {
   ceiling: 'Ceiling', 'wall-n': 'Back wall', 'wall-w': 'Left wall', 'wall-e': 'Right wall', 'wall-s': 'Front wall',
 };
@@ -96,14 +98,14 @@ export function setRoomDetails(L, { ceiling, walls } = {}) {
   return { ...L, room };
 }
 
-export const mountOf = (type) => MOUNTS.find((x) => x.type === type) || MOUNTS[0];
+export const mountOf = (type) => ALL_MOUNTS.find((x) => x.type === type) || MOUNTS[0];
 const where = (surface) => (surface === 'ceiling' ? 'on the ceiling' : `on the ${SURFACE_NAMES[surface].toLowerCase()}`);
 // "Surface track on the ceiling, 2 m"; "Surface track on the back wall, upright, 1 m"
 export const trackName = (t) => (isStand(t) ? standName(t) : `${mountOf(t.type).word} ${where(t.surface)}${t.surface !== 'ceiling' && t.axis === 'v' ? ', upright' : ''}, ${metres(t.lengthMm)} m`);
 // "Soar floor lamp, round base, 2.31 m"
 export const standName = (t) => {
   const s = soarByModel(t.stand.model);
-  return `Soar floor lamp, ${SOAR_BASES[s.base].name.toLowerCase()}, ${(s.heightMm / 1000).toFixed(2)} m`;
+  return `Torchere floor lamp, ${SOAR_BASES[s.base].name.toLowerCase()}, ${(s.heightMm / 1000).toFixed(2)} m`;
 };
 
 // Joined pieces (a run) are one track to the user: one name, one number, one row in the list.
@@ -297,23 +299,70 @@ export function setRowDrop(L, ids, cm) {
 }
 
 // The light card for an M7 layout: the v5 card's words, from the M7 lights (an estimate).
+// Where each light's pool lands on the floor, and how much of its light reaches the floor: a light
+// tilted towards a wall (or turned) puts its pool where it points and sends part of its light onto
+// the wall, so less is counted for the room (an estimate).
+function aimedFixtures(L, s) {
+  return fixturesForCalc(L).map((f) => {
+    const l = L.lights.find((x) => x.id === f.id);
+    const d = l ? aimDir(L, l) : { x: 0, y: 0, z: -1 };
+    const down = Math.max(0.05, -d.z), h = Math.max(0.3, f.z - (ROOMS[L.room.key]?.plane ?? 0));
+    const x = Math.min(s.length, Math.max(0, f.x + (d.x / down) * h)), y = Math.min(s.width, Math.max(0, f.y + (d.y / down) * h));
+    return { ...f, x, y, lm: f.lm * (0.35 + 0.65 * down) };
+  });
+}
+
+// Share of the room's floor within reach of a pool of light (its pool plus 0.7 m around it). Lights
+// bunched in one spot light a small part of the room however many there are.
+function coverage(fixtures, s, plane = 0) {
+  const step = 0.1, border = workBorder(s.length, s.width);
+  let n = 0, hit = 0;
+  const reach = fixtures.map((f) => {
+    const r = Math.max(0.3, (f.z - plane) * Math.tan(((f.beam || 60) * Math.PI) / 360)) + 0.7;
+    return { x: f.x, y: f.y, r2: r * r };
+  });
+  for (let x = border + step / 2; x < s.length - border; x += step) {
+    for (let y = border + step / 2; y < s.width - border; y += step) {
+      n++;
+      if (reach.some((p) => (x - p.x) ** 2 + (y - p.y) ** 2 <= p.r2)) hit++;
+    }
+  }
+  return n ? hit / n : 1;
+}
+// Under this share the light is called patchy, not bright, whatever the average says.
+export const COVER_OK = 0.5;
+
 export function lightSummary(L) {
   const room = ROOMS[L.room.key] || ROOMS.living;
-  const fixtures = fixturesForCalc(L);
   const s = sizeM(L);
-  let l;
+  const fixtures = aimedFixtures(L, s);
+  let l, cover = 1;
   if (!fixtures.length) l = { lux: 0, uniformity: 0, even: false, none: true };
   else {
     const g = illuminanceGrid({ ...s, plane: room.plane }, fixtures, 0, { border: workBorder(s.length, s.width) });
     const lux = Number.isFinite(g.avg) ? g.avg : 0, uniformity = Number.isFinite(g.uniformity) ? g.uniformity : 0;
     l = { lux, uniformity, even: uniformity >= 0.4, none: false };
+    cover = coverage(fixtures, s, room.plane);
   }
-  return summaryOf(l, room);
+  const sum = summaryOf(l, room);
+  if (sum && !sum.none) {
+    sum.cover = cover;
+    // Enough light on average but most of the room far from any pool: patchy, never "too bright".
+    if (!sum.dim && cover < COVER_OK) { sum.bright = false; sum.patchy = true; sum.ok = false; }
+  }
+  return sum;
 }
 
 export function lightCardFor(L) {
-  const c = lightCard(lightSummary(L), ROOMS[L.room.key] || ROOMS.living);
-  if (c) c.assumes = 'This estimate counts every light at ceiling height, pointing straight down. Aiming and how far a pendant hangs are not counted.';
+  const sum = lightSummary(L);
+  const c = lightCard(sum, ROOMS[L.room.key] || ROOMS.living);
+  if (c && sum?.patchy) {
+    c.band = 'patchy';
+    c.headline = 'Bright near the lights, dark elsewhere';
+    c.advice = 'Spread the lights out along the track, or add a track where the room is dark.';
+  }
+  if (c && sum && !sum.none) c.cover = Math.round(sum.cover * 100);
+  if (c) c.assumes = 'This estimate counts where each light is and where it points. How far a pendant hangs is not counted.';
   if (c && !L.lights.length) c.advice = L.tracks.length ? 'Pick lights for your track.' : 'Add a track, then pick lights for it.';
   return c;
 }
@@ -368,6 +417,18 @@ const spread = (L, trackId, newest) => (L.tracks.find((t) => t.id === trackId)?.
   || !L.lights.some((l) => l.track === trackId) ? L : spaceEvenly(L, trackId, newest)); // one light: the middle
 const byHand = (L, trackId) => ({ ...L, tracks: L.tracks.map((t) => (t.id === trackId && !t.byHand ? { ...t, byHand: true } : t)) });
 
+// On a joined track (an L, a square, a U): the piece with the most room per light, so new lights go
+// round the whole shape instead of piling onto its first side. Pieces placed by hand are skipped
+// while another has room; a floor lamp keeps its own pole.
+function roomiestPiece(L, id) {
+  const pieces = runOf(L, id).map((x) => L.tracks.find((t) => t.id === x)).filter((t) => t && !isStand(t));
+  if (pieces.length < 2) return id;
+  const free = pieces.filter((t) => !t.byHand);
+  const pool = free.length ? free : pieces;
+  const per = (t) => (L.lights.filter((l) => l.track === t.id).length + 1) / t.lengthMm;
+  return pool.reduce((best, t) => (per(t) < per(best) - 1e-9 ? t : best), pool[0]).id;
+}
+
 // A picked light: onto `trackId` if it is a track in the room, else onto a new 2 m surface track
 // on the ceiling (or the longest that fits), said in the message. A model with no order code adds
 // nothing, and no track is made for it.
@@ -382,6 +443,7 @@ export function placeLight(L, trackId, code, name = 'This light', finish = null)
     ({ layout, id } = r);
     made = true;
   }
+  if (!made) id = roomiestPiece(layout, id);
   const own = finish && found.variant.finishes.some((f) => f.code === finish) ? finish : finishLike(layout.tracks.find((x) => x.id === id), found.variant);
   const r = addLight(layout, id, code, own);
   const t = r.layout.tracks.find((x) => x.id === id);
@@ -465,7 +527,7 @@ export function setLightModel(L, id, code) {
   const now = l && variantByCode(l.code), next = variantByCode(code);
   if (!now || !next || next.family.id !== now.family.id || code === l.code) return L;
   const v = next.variant;
-  const light = { ...l, code, finish: v.finishes.some((f) => f.code === l.finish) ? l.finish : v.finishes[0].code,
+  const light = { ...l, code: v.code, finish: v.finishes.some((f) => f.code === l.finish) ? l.finish : v.finishes[0].code,
     cct: lightCct(l, v), beamDeg: lightBeam(null, v) };
   delete light.dropMm;
   let out = { ...L, lights: L.lights.map((x) => (x.id === id ? light : x)) };

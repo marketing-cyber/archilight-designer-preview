@@ -60,8 +60,8 @@ export function partsList(L) {
   for (const t of L.tracks.filter(isStand)) {
     const s = soarByModel(t.stand.model);
     const finish = SOAR_FINISHES.find(f => f.code === t.finish)?.name.toLowerCase();
-    add('light', null, `Soar floor lamp ${s.model}, ${SOAR_BASES[s.base].name.toLowerCase()}, ${(s.heightMm / 1000).toFixed(2)} m${finish ? `, ${finish}` : ''}`,
-      `Floor lamp with a track for heads and its own power supply (order code ${TBC})`, true);
+    add('light', s.sku, `Torchere floor lamp, ${SOAR_BASES[s.base].name.toLowerCase()}, ${(s.heightMm / 1000).toFixed(2)} m${finish ? `, ${finish}` : ''}`,
+      'Floor lamp with a track for heads and its own power supply', true);
   }
 
   for (const run of runs(L)) {

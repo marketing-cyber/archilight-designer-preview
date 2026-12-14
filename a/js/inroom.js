@@ -73,7 +73,8 @@ export function quoteText(L, url = '') {
   const card = L.lights.length ? lightCardFor(L) : null;
   const level = card && Number.isFinite(card.lux) ? `${card.lux} lx${Number.isFinite(card.target) ? ` (target ${card.target} lx)` : ''}` : '';
   const levelIssue = card?.band === 'dim' ? `Light level: about ${level}, too dim. ${card.advice}`
-    : card?.band === 'bright' ? `Light level: about ${level}, brighter than needed. ${card.advice}` : '';
+    : card?.band === 'bright' ? `Light level: about ${level}, brighter than needed. ${card.advice}`
+      : card?.band === 'patchy' ? `Light level: about ${level} on average, but only about ${card.cover}% of the room is near a light: bright near the lights, dark elsewhere. ${card.advice}` : '';
   const checks = [...(levelIssue ? [`- ${levelIssue}`] : []), ...issues.map((i) => `- ${issueWhere(L, i)}: ${i.message}`)];
   const lines = [
     `Room: ${room.label}, ${m(r.length)} × ${m(r.width)} × ${m(r.height)} m (${label(CEILINGS, r.ceiling)} ceiling, ${label(WALLS, r.walls)} walls)`,
@@ -85,7 +86,7 @@ export function quoteText(L, url = '') {
     ]),
     '',
     'Suggested parts list:',
-    ...(L.lights.length ? ['(Lights: the catalogue code is per model. Finish, colour temperature and beam are chosen per light and written on each line, so the same code can appear twice. Archilight confirms the full order code for each.)'] : []),
+    ...(L.lights.length ? ['(Codes are Archilight SKUs, one per model. Finish, colour temperature and beam are chosen per light and written on each line, so the same SKU can appear twice.)'] : []),
     ...partRows(L).map((x) => `- ${x.qty} × ${x.name}${x.code ? ` [${x.code}]` : ''}: ${x.why}`),
     '',
     ...(level && !levelIssue ? [`Light level: about ${level}, about right.`, ''] : []),

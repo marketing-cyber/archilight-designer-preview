@@ -4,6 +4,8 @@
 // surface its tracks are on (assumed; to be confirmed by KC), and holds no lights.
 // Surface coordinates (u, v) as in layout.js. Pure helpers, no DOM.
 
+import { pimSku } from './pim.js';
+
 export const CURVE_LEG_MM = 250;
 export const CURVE_TYPES = ['M7A', 'M7E'];
 
@@ -45,7 +47,8 @@ const PIECE_NAME = { 0: 'Curved track 90°, R300', 1: 'Curved track 45°, R800',
 export function curvePart(type, piece) {
   if (!CURVE_TYPES.includes(type)) return null;
   const k = type.at(-1);
-  return { model: `M07${k}${CODES[piece][0]}`, code: `17.M07${k}${CODES[piece][1]}`, name: PIECE_NAME[piece] };
+  const model = `M07${k}${CODES[piece][0]}`;
+  return { model, code: pimSku(model), legacyCode: `17.M07${k}${CODES[piece][1]}`, name: PIECE_NAME[piece] };
 }
 
 const ARC_STEP_DEG = 7.5;

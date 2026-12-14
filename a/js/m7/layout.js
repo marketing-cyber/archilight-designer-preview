@@ -50,7 +50,7 @@ export function roundLength(lengthMm) {
 export function trackPieces(lengthMm) {
   let left = Math.ceil(roundLength(lengthMm) / 1000) * 1000;   // quoted in whole metres, rounded up
   const out = [];
-  for (const p of [3000, 2000, 1000]) while (left >= p) { out.push(p); left -= p; }
+  for (const p of [2000, 1000]) while (left >= p) { out.push(p); left -= p; }   // the PIM has no 3 m piece
   return out;
 }
 
@@ -417,7 +417,7 @@ export function addLight(L, trackId, code, finish) {
   const gap = isStand(track) ? free.at(-1) : free[0];
   const start = !gap ? onTrack.reduce((m, l) => Math.max(m, lightSpan(l).end), 0) : isStand(track) ? gap.end - len : gap.start;
   const id = nextId(L.lights, 'l');
-  const light = { id, track: trackId, offsetMm: start + len / 2, family: found.family.id, code,
+  const light = { id, track: trackId, offsetMm: start + len / 2, family: found.family.id, code: found.variant.code,
     finish: finish ?? found.variant.finishes[0].code, aim: 'down', tiltDeg: 0 };
   light.cct = lightCct(null, found.variant);
   light.beamDeg = lightBeam(null, found.variant);
@@ -675,12 +675,13 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
   }
   const tracks = [];
   for (const t of p.t) {
-    const [id, surface, type, finish, u, v, axis, lengthMm, dropMm, links, stand, grown] = Array.isArray(t) ? t : [];
+    let [id, surface, type, finish, u, v, axis, lengthMm, dropMm, links, stand, grown] = Array.isArray(t) ? t : [];
     const standOk = surface === 'stand' && type === 'M7O' && Array.isArray(stand) && soarByModel(stand[0]) && ok(stand[1]);
     if (typeof id !== 'string' || !(SURFACES.includes(surface) || standOk) || !TRACK_TYPES.includes(type) || (type === 'M7O' && !standOk)
         || !['u', 'v'].includes(axis) || ![u, v, lengthMm].every(ok) || tracks.some(x => x.id === id)) {
       dropped = true; continue;
     }
+    if (TRACKS.find(s => s.type === type)?.hidden) { type = 'M7E'; dropped = true; }
     const finishes = TRACKS.find(s => s.type === type).finishes;
     const finishOk = finishes.some(f => f.code === finish);
     const dropOk = type !== 'M7H' || (ok(dropMm) && dropMm >= 0);
@@ -708,7 +709,7 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
     }
     const finishOk = found.variant.finishes.some(f => f.code === finish);
     if (!finishOk) dropped = true;
-    const light = { id, track, offsetMm, family: found.family.id, code,
+    const light = { id, track, offsetMm, family: found.family.id, code: found.variant.code,
       finish: finishOk ? finish : found.variant.finishes[0].code,
       aim: ['wall', 'free'].includes(aim) ? aim : 'down', tiltDeg: ok(tiltDeg) ? tiltDeg : 0 };
     if (ok(panDeg)) light.panDeg = ((panDeg % 360) + 360) % 360;

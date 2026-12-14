@@ -927,7 +927,8 @@ export class View3D {
   drawM7(L, color, level, aims = {}, markers = []) {
     const H = this.input.room.height;
     // A track that runs past its wall or ceiling (an old link): drawn red until it is fixed.
-    const outside = new Set(markers.filter((m) => m.key.startsWith('outside:')).map((m) => m.key.split(':')[1]));
+    // Also one across a window or door, or behind kitchen units: red shows it on dark glass too.
+    const outside = new Set(markers.filter((m) => m.key.startsWith('outside:') || m.key.startsWith('opening:')).map((m) => m.key.split(':')[1]));
     const sources = [];
     this.selRun = this.selected?.type === 'track' ? new Set(runOf(L, this.selected.id)) : null;
     this.runBox = this.selRun ? new THREE.Box3() : null;
