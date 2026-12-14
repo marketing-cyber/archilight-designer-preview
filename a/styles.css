@@ -1352,3 +1352,13 @@ body:has(.room-ask:not(:empty)) .toast { display: none; }
 .quote-form .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 .quote-form .muted { margin: 0; }
 .quote-form .link { padding: 0; font-size: inherit; }
+/* Phones: the light chip and the warning under it keep clear of the zoom buttons on the right
+   (40 px buttons + 8 px margins), wrapping onto more lines instead; the chip's label wraps between
+   its lux and "How to improve", never cut. Desktop unchanged. */
+@media (max-width: 599px) {
+  .light-chip-slot { max-width: calc(100% - 72px); }
+  .light-chip-slot .light-chip-wrap, .light-chip-slot .light-chip { max-width: 100%; }
+  .light-chip .chip-text { min-width: 0; }
+  .light-chip small { display: block; white-space: normal; line-height: 1.3; }
+  .problem-pill { max-width: 100%; }
+}

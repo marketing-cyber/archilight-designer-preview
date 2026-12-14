@@ -449,10 +449,10 @@ function seriesRow(e, inRoom, codesInRoom, open) {
   const colours = fins.length > 1 ? `<div class="series-colours" role="group" aria-label="${esc(`${e.name} colours`)}"><small>Colour <b>${esc(chosen ? fins.find((f) => f.code === chosen).name : 'to match the track')}</b></small><span class="track-pop-chips">${fins.map((f) => `<button type="button" class="opt-swatch" data-series-colour="${esc(e.id)}" data-fcode="${esc(f.code)}" aria-pressed="${f.code === chosen}" aria-label="${esc(f.name)}" title="${esc(f.name)}"><span class="swatch dot" style="background:${C.swatch(f.code)}"></span></button>`).join('')}</span></div>` : '';
   const item = (x) => {
     const n = (x.code && codesInRoom.get(x.code)) || 0, here = n > 0, pinned = e.matched && x.code === e.code;
-    return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"${chosen ? ` data-drag-finish="${esc(chosen)}"` : ''}` : ''} aria-label="${esc(`${e.name} ${x.model}, ${sizeWord(e.type, x)}${here ? `, ${n} added` : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `${x.model} · order code ${x.code}` : `${x.model}: order code to be confirmed by Archilight`)}">
+    return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"${chosen ? ` data-drag-finish="${esc(chosen)}"` : ''}` : ''} aria-label="${esc(`${e.name}${x.code ? ` ${x.code}` : ''}, ${sizeWord(e.type, x)}${here ? `, ${n} added` : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `Order code ${x.code}` : `${e.name}: order code to be confirmed by Archilight`)}">
       ${here ? `<span class="added-badge" aria-hidden="true">Added · ${n}</span>` : ''}
       <span class="result-photo">${pic(x.model, chosen, e.type, true)}</span>
-      <span class="result-text"><span class="result-name">${esc(x.model)}</span><small>${esc(sizeWord(e.type, x))}</small>${dimsWord(e, x) ? `<small class="dims-line" title="Size from the catalogue drawing">${esc(dimsWord(e, x))}</small>` : ''}${useLine(e.type, x) ? `<small class="use-line" title="Rough guide: the pool of light on the floor under it, from this ceiling height">${esc(useLine(e.type, x))}</small>` : ''}<small class="order-code">${esc(x.code || 'Code to be confirmed')}</small></span>
+      <span class="result-text"><span class="result-name">${esc(x.code || e.name)}</span><small>${esc(sizeWord(e.type, x))}</small>${dimsWord(e, x) ? `<small class="dims-line" title="Size from the catalogue drawing">${esc(dimsWord(e, x))}</small>` : ''}${useLine(e.type, x) ? `<small class="use-line" title="Rough guide: the pool of light on the floor under it, from this ceiling height">${esc(useLine(e.type, x))}</small>` : ''}${x.code ? '' : '<small class="order-code">Code to be confirmed</small>'}</span>
     </button>`;
   };
   return `<section class="series${open ? ' is-open' : ''}">
@@ -480,7 +480,7 @@ function useLine(type, x) {
 
 // A light card: photo, name and watts. Type, codes, beam and colour temperature are behind (i).
 function resultCard(e, inRoom) {
-  const facts = productPop(e, `${esc(e.model)} · ${e.code ? esc(e.code) : 'code to be confirmed'}`);
+  const facts = productPop(e, e.code ? `Order code ${esc(e.code)}` : 'Order code to be confirmed');
   return `<div class="result-wrap"><button type="button" class="result${inRoom ? ' is-in-room' : ''}${e.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(e.code || '')}"${e.code ? ` data-drag-code="${esc(e.code)}" data-drag-name="${esc(e.name)}"` : ''} aria-label="${esc(`${e.name}, ${C.TYPES[e.type]}, ${wattRange(e.watts)}${inRoom ? ', in the room' : ''}${e.code ? '' : ', order code to be confirmed'}`)}">
       ${inRoom ? `<span class="result-marker">${ICON.check}</span>` : ''}
       <span class="result-photo">${pic(e.model, null, e.type, true)}</span>
@@ -614,12 +614,12 @@ function editorHtml() {
     const v = found.variant;
     const facts = [C.TYPES[found.family.type], `${v.watts} W`, v.beamDeg ? `Beam ${v.beamDeg}°` : null, v.finishes.find((f) => f.code === l.finish)?.name].filter(Boolean);
     const models = found.family.variants;
-    const modelLabel = (x) => [x.model, `${x.watts} W`, found.family.type === 'linear' ? `${x.lengthMm / 10} cm long` : null,
+    const modelLabel = (x) => [x.code, `${x.watts} W`, found.family.type === 'linear' ? `${x.lengthMm / 10} cm long` : null,
       found.family.type === 'pendant' && x.bodySize ? `${x.bodySize.h / 10} cm body` : null, x.beamDeg ? `${x.beamDeg}°` : null].filter(Boolean).join(' · ');
     const aimable = T.isAdjustable(l) && t.surface === 'ceiling';
     const mood = moodFor(found.family.id);
     return `<div class="editor product-card">${mood ? `<img class="mood" src="${esc(mood)}" alt="${esc(`${found.family.name} in a room, from the Archilight catalogue`)}" decoding="async">` : ''}<span class="result-photo">${pic(v.model, l.finish, found.family.type)}</span><div>
-      <p class="editor-name">${esc(found.family.name)}${code(v.model)}</p>
+      <p class="editor-name">${esc(found.family.name)}${code(v.code)}</p>
       <p class="facts">${facts.map(esc).join(' · ')}</p>
       <div class="editor-fields">
         ${aimable ? `<label>Aim<select name="light-aim" data-light="${l.id}">${options(T.AIMS, l.aim)}</select></label>` : ''}
@@ -641,7 +641,7 @@ function variantPicks(l, found, modelLabel, only = null) {
   const models = fam.variants.length > 1 ? `<div class="pick-label"><span id="model-pick">Size</span></div>
     <div class="pick-cards photo-picks" role="group" aria-labelledby="model-pick">${fam.variants.map((x) => card(
       x.code ? `data-light="${l.id}" data-light-model="${esc(x.code)}"` : 'data-no-code', x.code === l.code, pic(x.model, finishOf(x), fam.type),
-      size(x), x.model, x.code ? modelLabel(x) : `${modelLabel(x)} (order code to be confirmed by Archilight)`, !x.code)).join('')}</div>` : '';
+      size(x), x.code || '', x.code ? modelLabel(x) : `${modelLabel(x)} (order code to be confirmed by Archilight)`, !x.code)).join('')}</div>` : '';
   const colours = v.finishes.length > 1 ? `<div class="pick-label"><span id="colour-pick">Colour</span></div>
     <div class="pick-cards photo-picks" role="group" aria-labelledby="colour-pick">${v.finishes.map((f) => card(
       `data-light="${l.id}" data-light-finish="${f.code}"`, f.code === l.finish, pic(v.model, f.code, fam.type), f.name, '', f.name)).join('')}</div>` : '';
@@ -651,7 +651,7 @@ function variantPicks(l, found, modelLabel, only = null) {
 
 // The bar's Size or Colour panel: the light's models or colours as small photo cards.
 function photoCards(l, found, kind) {
-  const html = variantPicks(l, found, (x) => [x.model, `${x.watts} W`, x.beamDeg ? `${x.beamDeg}°` : null].filter(Boolean).join(' · '), kind);
+  const html = variantPicks(l, found, (x) => [x.code, `${x.watts} W`, x.beamDeg ? `${x.beamDeg}°` : null].filter(Boolean).join(' · '), kind);
   return html ? `<div class="tool-panel">${html}</div>` : '';
 }
 // Colour temperature and beam: chips with plain words; the beam chips say the pool of light it makes.
@@ -806,7 +806,7 @@ function toolsHtml() {
     const warm = (v.cct || []).length > 1, beams = beamChoices(v).length > 1;
     const keys = `${fam.variants.length > 1 ? tool('size', 'Size', open('size')) : ''}${fs.length > 1 ? tool('colour', 'Colour', open('colour')) : ''}${warm ? tool('warmth', 'Warmth', open('warmth')) : ''}${beams ? tool('beam', 'Beam', open('beam')) : ''}${aimable ? tool('aim', 'Aim', open('aim')) : ''}${tool('copy', 'Copy')}${tool('look', 'Look')}${tool('remove', 'Remove')}`;
     const cct = lightCct(l, v), beam = lightBeam(l, v);
-    const title = `${fam.name} · ${v.model} · ${v.watts} W${cct ? ` · ${cct} K` : ''}${beam ? ` · ${beam}°` : ''}`;
+    const title = `${fam.name}${v.code ? ` · ${v.code}` : ''} · ${v.watts} W${cct ? ` · ${cct} K` : ''}${beam ? ` · ${beam}°` : ''}`;
     const panel = app.panel === 'size' ? photoCards(l, found, 'size') : app.panel === 'colour' ? photoCards(l, found, 'colour')
       : app.panel === 'warmth' && warm ? `<div class="tool-panel aim-panel">${warmthPicks(l, v)}</div>`
       : app.panel === 'beam' && beams ? `<div class="tool-panel aim-panel">${beamPicks(l, v)}</div>`
@@ -1011,9 +1011,9 @@ function lightRow(row) {
     ? `<label class="drop" title="${row.drop.minCm} to ${row.drop.maxCm} cm of cable">Drop (cm)<input type="number" inputmode="numeric" step="1" min="${row.drop.minCm}" max="${row.drop.maxCm}" name="drop" data-row="${esc(row.key)}" value="${row.drop.cm}"></label>` : '';
   const each = row.ids.length > 1 ? `<span class="edit-each">${row.ids.map((id, i) => `<button type="button" class="edit-light" data-pick="light" data-id="${esc(id)}" aria-label="${esc(`Edit ${row.name} ${i + 1} of ${row.ids.length}`)}" title="Edit this one" aria-pressed="${id === sel}">${i + 1}</button>`).join('')}</span>` : '';
   return `<li class="row light-row">
-    <span class="row-pic" data-drag-code="${esc(row.orderCode)}" data-drag-finish="${esc(row.finishCode)}" data-drag-name="${esc(row.name)}" title="Drag into the room for one more">${pic(row.code, row.finishCode, row.type === 'Pendant' ? 'pendant' : row.type === 'Linear light' ? 'linear' : 'spot', true)}</span>
+    <span class="row-pic" data-drag-code="${esc(row.orderCode)}" data-drag-finish="${esc(row.finishCode)}" data-drag-name="${esc(row.name)}" title="Drag into the room for one more">${pic(row.model, row.finishCode, row.type === 'Pendant' ? 'pendant' : row.type === 'Linear light' ? 'linear' : 'spot', true)}</span>
     <div class="row-text">
-      <p class="row-name"><button type="button" class="name-button" data-pick="light" data-id="${esc(row.ids[0])}" aria-pressed="${row.ids.includes(sel)}" aria-label="${esc(`Edit ${row.name}, ${row.type}, ${row.watts} W, ${row.finish}`)}" title="${esc(`${row.type} · ${row.watts} W · ${row.code}`)}">${esc(row.name)}</button></p>
+      <p class="row-name"><button type="button" class="name-button" data-pick="light" data-id="${esc(row.ids[0])}" aria-pressed="${row.ids.includes(sel)}" aria-label="${esc(`Edit ${row.name}, ${row.type}, ${row.watts} W, ${row.finish}`)}" title="${esc(`${row.type} · ${row.watts} W${row.orderCode ? ` · ${row.orderCode}` : ''}`)}">${esc(row.name)}</button></p>
       <p class="row-meta">${finishDot(row.finishCode, row.finish)}<span>${esc(row.finish)} · <span class="nowrap">${row.watts} W</span>${row.cct ? ` · <span class="nowrap">${row.cct} K</span>` : ''}${row.beamDeg ? ` · <span class="nowrap">${row.beamDeg}°</span>` : ''}</span></p>
       ${each ? `<p class="row-each">${each}</p>` : ''}
       ${drop}
@@ -1054,14 +1054,14 @@ function renderItem() {
   const aimable = T.isAdjustable(l) && t?.surface === 'ceiling';
   const similar = C.search('', fam.type === 'wallwasher' ? 'wallwasher' : fam.type).filter((e) => e.id !== fam.id && e.code
     && (isStand(t) ? fitsStand(e.family) : e.family.compat.includes(t.type)) && (e.type !== 'pendant' || t.surface === 'ceiling'));
-  const modelLabel = (x) => [x.model, `${x.watts} W`, x.beamDeg ? `${x.beamDeg}°` : null].filter(Boolean).join(' · ');
+  const modelLabel = (x) => [x.code, `${x.watts} W`, x.beamDeg ? `${x.beamDeg}°` : null].filter(Boolean).join(' · ');
   box.innerHTML = `<div class="item-top"><button type="button" class="item-close" data-action="deselect" aria-label="Close item options">${icon('close')}</button><h2 class="item-heading">Item options</h2></div>
     <div class="item-body">
       <div class="item-gallery"><div class="item-pic">${pics[at]}</div>
         ${pics.length > 1 ? `<div class="item-thumbs" role="group" aria-label="Pictures">${pics.map((p, i) => `<button type="button" class="item-thumb" data-item-pic="${i}" aria-pressed="${i === at}" aria-label="Picture ${i + 1}">${p}</button>`).join('')}</div>` : ''}</div>
       <div class="item-facts"><h3 class="item-name">${esc(fam.name)}</h3><p class="item-line">${facts.map((x) => `<span class="nowrap">${esc(x)}</span>`).join(' · ')}</p>
         <p class="item-line">${esc(finish || '')}</p>
-        <p class="item-code">Model ${esc(v.model)}<br>Order code <b>${esc(v.code || 'to be confirmed by Archilight')}</b></p>
+        <p class="item-code">Order code <b>${esc(v.code || 'to be confirmed by Archilight')}</b></p>
         <p class="item-where">On ${esc(trackNo(L, t.id))}</p></div>
       <div class="item-picks">${variantPicks(l, found, modelLabel)}
         ${(v.cct || []).length > 1 ? `<div class="pick-label"><span>Colour temperature</span></div>${warmthPicks(l, v)}` : ''}
