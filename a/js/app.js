@@ -943,9 +943,19 @@ function lightChipHtml() {
   return `<span class="pop-wrap light-chip-wrap"><button type="button" class="light-chip light-band-${c.band || 'none'}" data-pop="light-level" aria-expanded="false" aria-controls="pop-light-level" aria-label="${esc(`${tip}. About ${c.numbers}. Rough guide only. ${more}`)}">${icon(c.band === 'ok' ? 'check' : 'sun')}<span class="chip-text"><span class="chip-word">${esc(tip)}</span><small><b class="chip-lux">${Number.isFinite(c.lux) ? `${c.lux}${Number.isFinite(c.target) ? ` / ${c.target}` : ''} lx` : 'Rough guide'}</b> · <span class="chip-more">${more} ›</span></small></span></button><span class="pop" id="pop-light-level" role="dialog" aria-label="About the light level" tabindex="-1" hidden>${details}</span></span>`;
 }
 
+// The first real problem (red), in words, under the light chip: the red dot in the room alone is
+// easy to miss. A tap picks the track or light it is about.
+function problemPill() {
+  const L = app.state, bad = check(L).filter((i) => i.severity === 'problem');
+  if (!bad.length) return '';
+  const i = bad[0], more = bad.length > 1 ? ` <small>+${bad.length - 1} more</small>` : '';
+  const where = issueWhere(L, i).split(':')[0].split(' (')[0];
+  return `<button type="button" class="problem-pill" data-pick="${i.where.light ? 'light' : 'track'}" data-id="${esc(i.where.light || i.where.track)}" title="${esc(i.message)}">${icon('warning')}<span><b>${esc(where)}</b> ${esc(i.message.split('. ')[0])}.${more}</span></button>`;
+}
+
 function renderLightChip() {
   const box = $('#light-chip');
-  const html = itemCount() ? lightChipHtml() : '';
+  const html = itemCount() ? lightChipHtml() + problemPill() : '';
   box.hidden = !html;
   const open = box.querySelector('[aria-expanded="true"]');
   if (box.dataset.html !== html && !open) { box.innerHTML = html; box.dataset.html = html; }
@@ -1710,6 +1720,7 @@ function init() {
     if (!app.compact && !app.selected && !app.card && narrow() && app.tab === 'add' && window.scrollY > Math.max(160, app.compactFrom || 0)) setCompact(true);
   }, { passive: true });
   $('#show-room').addEventListener('click', () => setCompact(false));
+  $('#light-chip').addEventListener('click', (e) => { const b = e.target.closest('.problem-pill'); if (b) select({ type: b.dataset.pick, id: b.dataset.id }); });
   $('#view3d').addEventListener('pointerdown', () => setCompact(false));
   window.addEventListener('pointermove', (e) => {
     const c = app.card;

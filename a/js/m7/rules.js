@@ -37,6 +37,7 @@ export const MESSAGES = {
     ? 'Keep the track at least 10 cm from the wall.'
     : 'Keep the track at least 10 cm from the corners, ceiling and floor.'),
   opening: () => 'This track crosses or comes too close to a window or door. Keep it 30 cm away.',
+  'units-chimney': () => 'This track or its lights run into the rangehood chimney, which goes up to the ceiling. Keep the track at least 0.4 m from the back wall here.',
   'units-ceiling': () => 'Lights on this track hang down into the kitchen cupboards or rangehood. Move the track at least 0.6 m from the back wall, or use shorter lights.',
   'units-above': () => 'This track is too close above the kitchen cupboards: its lights would sit in them. Keep it 0.3 m above them, or move it to another wall or the ceiling.',
   units: () => 'This track runs behind the kitchen units (bench, wall cupboards, rangehood). Move it to another wall, or onto the ceiling.',
@@ -62,17 +63,22 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 // The kitchen units stand out from the back wall (bench 0.6 m deep; cupboards and rangehood less).
 const UNITS_DEPTH_MM = 600;
+const CHIMNEY_DEPTH_MM = 300; // its front face, from the back wall
 // A ceiling track over the kitchen units whose lights (or the hanging track itself) reach down into
 // them: the room's height of the units, taken from its wall-n 'units' opening.
 function unitsBelow(L, t) {
-  const units = L.room.openings.filter(o => o.kind === 'units' && o.wall === 'n');
+  const units = L.room.openings.filter(o => ['units', 'chimney'].includes(o.kind) && o.wall === 'n');
   if (!units.length || t.surface !== 'ceiling') return false;
   const a = pointOf(L, t, 'start'), b = pointOf(L, t, 'end'), under = trackUnderside(L, t);
   const at = k => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
-  const inside = (p, z) => p.y < UNITS_DEPTH_MM && units.some(o => p.x > o.u0 && p.x < o.u1 && z < o.v1);
-  if ([0, 0.25, 0.5, 0.75, 1].some(k => inside(at(k), under))) return true;
-  return L.lights.filter(l => l.track === t.id)
-    .some(l => inside(at(l.offsetMm / Math.max(1, t.lengthMm)), under - lightHeightMm(l)));
+  // Cupboards and rangehood up to their height; the chimney (near(), up to the ceiling) any height.
+  const inside = (p, z) => units.some(o => o.kind === 'units' && p.y < UNITS_DEPTH_MM && p.x > o.u0 && p.x < o.u1 && z < o.v1);
+  const near = (p) => units.some(o => o.kind === 'chimney' && p.y < CHIMNEY_DEPTH_MM + 50 && p.x > o.u0 - 50 && p.x < o.u1 + 50);
+  const steps = Array.from({ length: 21 }, (_, i) => i / 20);
+  const lights = L.lights.filter(l => l.track === t.id).map(l => [at(l.offsetMm / Math.max(1, t.lengthMm)), under - lightHeightMm(l)]);
+  const chimney = steps.some(k => near(at(k))) || lights.some(([p]) => near(p));
+  if (chimney) return 'chimney';
+  return steps.some(k => inside(at(k), under)) || lights.some(([p, z]) => inside(p, z)) ? 'units' : false;
 }
 
 function checkPlacement(L, t, out) {
@@ -106,10 +112,11 @@ function checkPlacement(L, t, out) {
       && u0 < o.u1 + (o.kind ? 0 : CLEAR_OPENING_MM) && u1 > o.u0 - (o.kind ? 0 : CLEAR_OPENING_MM)
       && v0 < o.v1 + CLEAR_OPENING_MM && v1 > o.v0 - CLEAR_OPENING_MM);
     if (hits.some(o => !o.kind)) out.push(issue('opening', 'problem', where, MESSAGES.opening()));
-    const unit = hits.find(o => o.kind === 'units');
+    const unit = hits.find(o => o.kind === 'units') || hits.find(o => o.kind === 'chimney');
     if (unit) out.push(issue('opening', 'problem', where, v0 >= unit.v1 ? MESSAGES['units-above']() : MESSAGES.units()));
-  } else if (unitsBelow(L, t)) {
-    out.push(issue('opening', 'problem', where, MESSAGES['units-ceiling']()));
+  } else {
+    const hit = unitsBelow(L, t);
+    if (hit) out.push(issue('opening', 'problem', where, MESSAGES[hit === 'chimney' ? 'units-chimney' : 'units-ceiling']()));
   }
 }
 

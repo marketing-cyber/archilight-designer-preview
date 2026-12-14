@@ -670,7 +670,7 @@ export function decodeLayout(str, fallback = { key: 'living', sizeM: [5, 4, 2.6]
   for (const o of Array.isArray(openings) ? openings : []) {
     const [wall, u0, u1, v0, v1, kind] = Array.isArray(o) ? o : [];
     if (['n', 'e', 's', 'w'].includes(wall) && [u0, u1, v0, v1].every(ok) && u0 >= 0 && v0 >= 0
-        && u0 < u1 && v0 < v1) room.openings.push({ wall, u0, u1, v0, v1, ...(kind === 'units' ? { kind } : {}) });
+        && u0 < u1 && v0 < v1) room.openings.push({ wall, u0, u1, v0, v1, ...(['units', 'chimney'].includes(kind) ? { kind } : {}) });
     else dropped = true;
   }
   const tracks = [];

@@ -49,7 +49,11 @@ export function openingsFor(roomKey, size) {
 // a wall track must not run behind them.
 function unitsFor(roomKey, size, mm) {
   return furnitureFor(roomKey, size).filter((p) => p.kind === 'counter' && p.y - p.d / 2 < 0.3)
-    .map((p) => ({ wall: 'n', u0: mm(p.x - p.w / 2), u1: mm(p.x + p.w / 2), v0: 0, v1: mm(Math.min(size.height - 0.1, p.h + 1.3)), kind: 'units' }));
+    .flatMap((p) => [
+      { wall: 'n', u0: mm(p.x - p.w / 2), u1: mm(p.x + p.w / 2), v0: 0, v1: mm(Math.min(size.height - 0.1, p.h + 1.3)), kind: 'units' },
+      // The rangehood chimney, 0.3 m wide in the middle of the bench, up to the ceiling.
+      { wall: 'n', u0: mm(p.x - 0.15), u1: mm(p.x + 0.15), v0: 0, v1: mm(size.height), kind: 'chimney' },
+    ]);
 }
 
 const withOpenings = (L) => ({ ...L, room: { ...L.room, openings: openingsFor(L.room.key, sizeM(L)) } });

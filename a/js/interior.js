@@ -615,7 +615,9 @@ export function furnitureModel(f, size, seed = 1) {
       const side = Math.max(0, (f.w - 0.9) / 2 - 0.02), top = f.h + 0.6, ch = 0.7, cd = 0.34;
       for (const sx of [-1, 1]) if (side > 0.3) g.add(rbox(side, ch, cd, 0.01, M.paint(PALETTE.greige), sx * (0.45 + side / 2 + 0.02), top + ch / 2, -f.d / 2 + cd / 2));
       g.add(rbox(0.9, 0.12, 0.5, 0.01, M.paint('#2b2a29'), 0, top + 0.06, -f.d / 2 + 0.25));
-      g.add(box(0.3, ch - 0.12, 0.25, M.paint('#2b2a29'), 0, top + 0.12 + (ch - 0.12) / 2, -f.d / 2 + 0.125));
+      // The rangehood's chimney runs up to the ceiling (tracks.js counts it as an obstacle).
+      const chim = Math.max(ch - 0.12, (size?.height ?? top + ch) - top - 0.12);
+      g.add(box(0.3, chim, 0.25, M.paint('#2b2a29'), 0, top + 0.12 + chim / 2, -f.d / 2 + 0.125));
       break;
     }
     case 'island': g.add(cabinet(f, size, M.oak(), M.travertine(), { legs: false, fluted: true })); break;

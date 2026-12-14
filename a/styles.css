@@ -1283,3 +1283,9 @@ body:has(.room-ask:not(:empty)) .toast { display: none; }
 .start-card b { display: block; margin-bottom: 4px; font-size: var(--fs-body); color: var(--c-title); }
 .start-card ol { margin: 8px 0 0; padding-left: 20px; }
 .start-card li { margin: 2px 0; }
+/* A problem in words under the light chip. */
+.problem-pill { display: flex; align-items: flex-start; gap: 8px; max-width: 340px; margin-top: 8px; padding: 8px 12px; text-align: left; border: 1px solid var(--hair); border-left: 3px solid var(--low, #b3261e); background: rgba(255, 255, 255, .96); box-shadow: 0 1px 6px rgb(0 0 0 / .1); color: var(--c-title); font: 400 var(--fs-meta)/1.4 var(--f-body); cursor: pointer; }
+.problem-pill .ui-icon { flex: none; width: 16px; height: 16px; margin-top: 1px; color: var(--low, #b3261e); }
+.problem-pill b { font-weight: 600; }
+.problem-pill small { color: var(--c-meta); white-space: nowrap; }
+@media (max-width: 599px) { .problem-pill { max-width: calc(100vw - 100px); padding: 6px 10px; } }
