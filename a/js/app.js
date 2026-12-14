@@ -974,6 +974,7 @@ function renderLightChip() {
   box.hidden = !html;
   const open = box.querySelector('[aria-expanded="true"]');
   if (box.dataset.html !== html && !open) { box.innerHTML = html; box.dataset.html = html; }
+  $('.stage-view')?.style.setProperty('--chip-h', `${box.hidden ? 0 : box.offsetHeight}px`);
 }
 
 function announceLight() {
@@ -1737,6 +1738,9 @@ function init() {
     if (!app.compact && !app.selected && !app.card && narrow() && app.tab === 'add' && window.scrollY > Math.max(160, app.compactFrom || 0)) setCompact(true);
   }, { passive: true });
   $('#show-room').addEventListener('click', () => setCompact(false));
+  // The hint sits under the light chip (and its problem note) on a wide screen: keep its height known.
+  const chipBox = $('#light-chip');
+  new ResizeObserver(() => $('.stage-view')?.style.setProperty('--chip-h', `${chipBox.hidden ? 0 : chipBox.offsetHeight}px`)).observe(chipBox);
   $('#light-chip').addEventListener('click', (e) => { const b = e.target.closest('.problem-pill'); if (b) select({ type: b.dataset.pick, id: b.dataset.id }); });
   $('#view3d').addEventListener('pointerdown', () => setCompact(false));
   window.addEventListener('pointermove', (e) => {
