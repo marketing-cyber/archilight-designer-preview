@@ -123,6 +123,10 @@ export class View3D {
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.05, 300);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
+    // The wheel (or pinch) zooms toward what is under the pointer, so getting close to a light is one
+    // gesture, not zoom + turn + slide. Turning is a little slower, so a flick does not throw the view.
+    this.controls.zoomToCursor = true;
+    this.controls.rotateSpeed = 0.7;
     // Once the customer turns the view, a resize keeps their view; until then it re-fits the room.
     this.userMoved = false;
     this.mode = 'room';
@@ -250,6 +254,46 @@ export class View3D {
     c.mouseButtons.RIGHT = on ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
     c.touches.ONE = on ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
     this.renderer.domElement.style.cursor = this.idleCursor();
+  }
+
+  // Before the room is turned: the point it turns round moves along the line of sight (so the
+  // picture does not jump) to the depth of the picked track or light, else to the middle of the room
+  // along that line. The view then swings round what you are looking at instead of a far point.
+  settlePivot() {
+    if (this.mode === 'up' || this.tween || !this.input) return;
+    const cam = this.camera.position, t = this.controls.target;
+    const fwd = t.clone().sub(cam);
+    if (fwd.lengthSq() < 1e-8) return;
+    fwd.normalize();
+    let d = null;
+    const sel = this.selected;
+    if (sel) {
+      const box = new THREE.Box3();
+      for (const p of this.pickables) {
+        const r = p.userData.ref;
+        if (r.type === sel.type && r.id === sel.id) box.expandByObject(p.userData.obj || p);
+      }
+      if (!box.isEmpty()) {
+        const c = box.getCenter(new THREE.Vector3());
+        const along = c.sub(cam).dot(fwd);
+        // Only when the item is roughly ahead (within about 35 degrees of the middle of the view).
+        if (along > 0.3 && c.clone().addScaledVector(fwd, -along).length() < along * 0.7) d = along;
+      }
+    }
+    if (d === null) {
+      const { length: L, width: W, height: H } = this.input.room;
+      const box = new THREE.Box3(new THREE.Vector3(-L / 2, 0, -W / 2), new THREE.Vector3(L / 2, H, W / 2));
+      const ray = new THREE.Ray(cam.clone(), fwd);
+      const enter = box.containsPoint(cam) ? cam.clone() : ray.intersectBox(box, new THREE.Vector3());
+      const back = new THREE.Ray(cam.clone().addScaledVector(fwd, 1000), fwd.clone().negate()).intersectBox(box, new THREE.Vector3());
+      if (enter && back) d = (enter.distanceTo(cam) + back.distanceTo(cam)) / 2;
+    }
+    if (!(d > 0.3)) return;
+    const next = cam.clone().addScaledVector(fwd, d);
+    if (next.distanceTo(t) < 0.05) return;
+    t.copy(next);
+    this.lastTarget = t.clone();
+    this.controls.update();
   }
 
   // The mouse pointer says what a drag does: turn the room (round arrow), slide it (four arrows),
@@ -1553,7 +1597,7 @@ export class View3D {
       if (!this.input || e.button !== 0 || this.drag) return;
       const hit = this.pick(e);
       this.press = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, point: hit?.point ?? null };
-      if (!hit) return;
+      if (!hit) { this.settlePivot(); return; }
       const ref = hit.ref;
       if (['track', 'track-end', 'light'].includes(ref.type)) {
         const L = this.input.m7;

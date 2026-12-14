@@ -128,9 +128,9 @@ function place(entry, code = entry?.code, finish = null) {
   app.itemOpen = false; // keep the Add list in view while adding
   app.focus = r.track ?? null;
   app.target = r.track ?? app.target;
-  // Brought into view if it is not; moved nearer only for the first light on a track (more lights
-  // on the same track keep the view as it is).
-  app.focusZoom = lightsOnRun(r.layout, r.track) === 1;
+  // Brought into view only if it is off screen; the view never zooms by itself (the wheel zooms to
+  // the pointer, a double click or Look closer goes close).
+  app.focusZoom = false;
   commit(r.layout);
   const fits = !r.message.endsWith('See the warning.');
   return toast(fits ? addedText(r.layout, r.id, r.made) || r.message : r.message);
@@ -409,6 +409,19 @@ const wattRange = (w) => (w.length > 1 ? `${Math.min(...w)}–${Math.max(...w)} 
 // dragged into the room like any light card. Open while searching, so the match shows.
 const sizeWord = (type, x) => (type === 'linear' ? `${x.lengthMm / 10} cm · ${x.watts} W`
   : type === 'pendant' && x.bodySize ? `${x.bodySize.h / 10} cm · ${x.watts} W` : `${x.watts} W${x.beamDeg ? ` · ${x.beamDeg}°` : ''}`);
+// A model's size in mm from the catalogue drawings, as a customer reads it: round heads as diameter ×
+// height, linear lights and grille modules as length × width × height, a pendant's shade without its
+// cable. Left out where the catalogue size is an estimate or its shape is not clear from the numbers.
+const ROUND = new Set(['pan', 'pivot-160', 'it22', 'it28', 'it35', 'it30', 'pot', 'pablo-s', 'roller', 'cone', 'nod', 'luna']);
+function dimsWord(e, x) {
+  const s = x.size, b = x.bodySize;
+  if (!s || x.sizeEstimated) return '';
+  if (e.type === 'linear') return `${x.lengthMm} × ${s.d} × ${s.h} mm`;
+  if (e.type === 'pendant') return b ? `Ø${b.d} × ${b.h} mm` : `Ø${s.d} mm`;
+  if (b) return `${b.w} × ${b.d} × ${b.h} mm`;
+  if (e.id === 'cubilux') return `${s.d} × ${s.d} × ${s.h} mm`;
+  return ROUND.has(e.id) ? `Ø${s.d} × ${s.h} mm` : '';
+}
 // What (i) shows for a light: its photo, name and type, a few facts as tags, its colours as dots.
 const span = (a, unit) => (a.length ? (Math.min(...a) === Math.max(...a) ? `${a[0]}${unit}` : `${Math.min(...a)}–${Math.max(...a)}${unit}`) : '');
 function productPop(e, codeLine = '') {
@@ -439,7 +452,7 @@ function seriesRow(e, inRoom, codesInRoom, open) {
     return `<button type="button" class="result series-item${here ? ' is-in-room' : ''}${pinned ? ' is-match' : ''}${x.code ? '' : ' no-code'}" data-entry="${esc(e.id)}" data-code="${esc(x.code || '')}"${x.code ? ` data-drag-code="${esc(x.code)}" data-drag-name="${esc(e.name)}"${chosen ? ` data-drag-finish="${esc(chosen)}"` : ''}` : ''} aria-label="${esc(`${e.name} ${x.model}, ${sizeWord(e.type, x)}${here ? `, ${n} added` : ''}${x.code ? '' : ', order code to be confirmed'}`)}" title="${esc(x.code ? `${x.model} · order code ${x.code}` : `${x.model}: order code to be confirmed by Archilight`)}">
       ${here ? `<span class="added-badge" aria-hidden="true">Added · ${n}</span>` : ''}
       <span class="result-photo">${pic(x.model, chosen, e.type, true)}</span>
-      <span class="result-text"><span class="result-name">${esc(x.model)}</span><small>${esc(sizeWord(e.type, x))}</small>${useLine(e.type, x) ? `<small class="use-line" title="Rough guide: the pool of light on the floor under it, from this ceiling height">${esc(useLine(e.type, x))}</small>` : ''}<small class="order-code">${esc(x.code || 'Code to be confirmed')}</small></span>
+      <span class="result-text"><span class="result-name">${esc(x.model)}</span><small>${esc(sizeWord(e.type, x))}</small>${dimsWord(e, x) ? `<small class="dims-line" title="Size from the catalogue drawing">${esc(dimsWord(e, x))}</small>` : ''}${useLine(e.type, x) ? `<small class="use-line" title="Rough guide: the pool of light on the floor under it, from this ceiling height">${esc(useLine(e.type, x))}</small>` : ''}<small class="order-code">${esc(x.code || 'Code to be confirmed')}</small></span>
     </button>`;
   };
   return `<section class="series${open ? ' is-open' : ''}">
@@ -476,7 +489,7 @@ function resultCard(e, inRoom) {
 }
 
 // The Add tab's categories: tracks first (an empty room needs one), then the light types.
-const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear', 'Linear', 'linear'], ['pendant', 'Pendant', 'pendant'], ['wallwasher', 'Wall wash', 'wallwasher'], ['other', 'Other', 'other'], ['floor', 'Floor lamp', 'floor']];
+const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear', 'Linear', 'linear'], ['pendant', 'Pendant', 'pendant'], ['wallwasher', 'Wall wash', 'wallwasher'], ['floor', 'Floor lamp', 'floor'], ['other', 'Other', 'other']];
 // An empty room: a small picture of a track with lights on it, one line on what a track is, and the
 // three steps as icons.
 const START_ART = `<svg class="start-art" viewBox="0 0 220 120" aria-hidden="true" focusable="false">
@@ -686,6 +699,7 @@ function renderEditor() {
 // ---- The toolbar by the picked track or light, and the hint line --------------------------------
 
 const TOOL_ICON = {
+  look: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/>',
   turn: '<path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/>',
   'turn-left': '<path d="M4 12a8 8 0 1 0 2.3-5.7"/><path d="M4 4v5h5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/>',
@@ -778,7 +792,7 @@ function toolsHtml() {
       : p === 'height' && stand ? `<div class="tool-panel aim-panel">${standPicks(t, 'height')}</div>`
       : p === 'colour' ? `<div class="tool-swatches" role="group" aria-label="Colour">${sw}</div>` : '';
     const notes = warn.length ? `<div class="tools-warnings">${warn.map((i) => `<p class="warning ${i.severity}">${esc(i.message)}</p>`).join('')}</div>` : '';
-    return { label: T.runName(L, t.id), title, keys, html: `${html}${tool('colour', 'Colour', open('colour'))}${tool('remove', 'Remove')}`, sw, panel: notes + panel };
+    return { label: T.runName(L, t.id), title, keys, html: `${html}${tool('colour', 'Colour', open('colour'))}${tool('look', 'Look')}${tool('remove', 'Remove')}`, sw, panel: notes + panel };
   }
   if (ref?.type === 'light') {
     const l = L.lights.find((x) => x.id === ref.id);
@@ -790,7 +804,7 @@ function toolsHtml() {
     const aimable = T.isAdjustable(l) && t?.surface === 'ceiling';
     const open = (k) => ` aria-expanded="${app.panel === k}"`;
     const warm = (v.cct || []).length > 1, beams = beamChoices(v).length > 1;
-    const keys = `${fam.variants.length > 1 ? tool('size', 'Size', open('size')) : ''}${fs.length > 1 ? tool('colour', 'Colour', open('colour')) : ''}${warm ? tool('warmth', 'Warmth', open('warmth')) : ''}${beams ? tool('beam', 'Beam', open('beam')) : ''}${aimable ? tool('aim', 'Aim', open('aim')) : ''}${tool('copy', 'Copy')}${tool('remove', 'Remove')}`;
+    const keys = `${fam.variants.length > 1 ? tool('size', 'Size', open('size')) : ''}${fs.length > 1 ? tool('colour', 'Colour', open('colour')) : ''}${warm ? tool('warmth', 'Warmth', open('warmth')) : ''}${beams ? tool('beam', 'Beam', open('beam')) : ''}${aimable ? tool('aim', 'Aim', open('aim')) : ''}${tool('copy', 'Copy')}${tool('look', 'Look')}${tool('remove', 'Remove')}`;
     const cct = lightCct(l, v), beam = lightBeam(l, v);
     const title = `${fam.name} · ${v.model} · ${v.watts} W${cct ? ` · ${cct} K` : ''}${beam ? ` · ${beam}°` : ''}`;
     const panel = app.panel === 'size' ? photoCards(l, found, 'size') : app.panel === 'colour' ? photoCards(l, found, 'colour')
@@ -900,6 +914,9 @@ function onTool(name) {
   if (['colour', 'size', 'aim', 'fitting', 'length', 'curve', 'base', 'height', 'warmth', 'beam'].includes(name)) { app.panel = app.panel === name ? null : name; return keepFocus(renderTools); }
   if (name === 'even' && ref.type === 'track') return commit(T.spaceEvenly(app.state, ref.id));
   if (name === 'remove') return removeSelected();
+  // Look: the view glides close to the picked light (or a track's first light), the same as a
+  // double click; Centre (or the Room view) brings the whole room back.
+  if (name === 'look') { if (app.view3d?.closeUp(ref)) app.closeHinted = true; return undefined; }
   if (name === 'copy') {
     if (ref.type === 'light' && app.state.lights.length >= MAX_LIGHTS) return toast(`Up to ${MAX_LIGHTS} lights here.`);
     const r = T.copyItem(app.state, ref);
@@ -1140,7 +1157,7 @@ function renderList() {
       ${app.quoteOpen ? quoteSteps() : `<p class="quote-note">We copy your list for you to paste into the Archilight enquiry form. Nothing is sent until you send it.</p>
       <button type="button" class="primary quote" data-action="quote">${icon('send')}<span>Ask for a quote</span></button>`}
     </div>` : ''}
-    <p class="distributor"><a class="text-link" href="${DISTRIBUTOR.url}" target="_blank" rel="noopener" title="${esc(`Archilight is sold in New Zealand by ${DISTRIBUTOR.name}`)}">Sold by ${esc(DISTRIBUTOR.name)} ${icon('out')}</a></p>`;
+    <p class="distributor muted small">Sold in New Zealand by ${esc(DISTRIBUTOR.name)}</p>`; // no link until the Filo 48 products are in its shop
 }
 
 // The tabs, the room bar (count) and the view bar (which view).
@@ -1205,7 +1222,7 @@ function partsHtml() {
   const parts = partRows(app.state);
   return `<div class="parts" id="parts"${app.partsOpen ? '' : ' hidden'}>
     <ul class="parts-list">${parts.map((x) => `<li><span class="qty">${x.qty} ×</span><span><span class="part-name">${esc(x.name)}</span>${code(x.code)}<small class="why">${esc(x.why)}</small></span></li>`).join('')}</ul>
-    <p class="muted small">Tracks come in 1, 2 and 3 m pieces and are cut to length on site. Lines marked “to be confirmed” are our best guess until Archilight checks them.</p>
+    <p class="muted small">Tracks come in 1 and 2 m pieces (hanging track also 1.4 m) and are cut to length on site. Lines marked “to be confirmed” are our best guess until Archilight checks them.</p>
     ${app.state.lights.length ? '<p class="muted small">Codes are Archilight SKUs, one per model: a light’s finish, colour temperature and beam are on its line, so one SKU can show twice.</p>' : ''}
   </div>`;
 }

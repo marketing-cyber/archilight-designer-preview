@@ -94,14 +94,24 @@ const shade = (hex, f) => {
 };
 
 // Speckle multiplied over a material colour (values near white keep the colour).
+// A soft, low-contrast mottle (plaster, fabric, stone): a few faint blurred blobs, not hard pixel
+// dots, which read as dirt specks on screen. `amount` and `count` keep their old meaning loosely.
 function speckle(g, w, h, seed, amount, count) {
   const r = rng(seed);
   g.fillStyle = '#fff';
   g.fillRect(0, 0, w, h);
-  for (let i = 0; i < count; i++) {
-    const v = Math.round(255 - r() * amount);
-    g.fillStyle = `rgb(${v},${v},${v})`;
-    g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2);
+  const n = Math.round(count / 40), a = amount / 255;
+  for (let i = 0; i < n; i++) {
+    const cx = r() * w, cy = r() * h, rad = 6 + r() * 22;
+    const grd = g.createRadialGradient(cx, cy, 0, cx, cy, rad);
+    grd.addColorStop(0, `rgba(0,0,0,${(0.08 + r() * 0.12) * a})`);
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    // Drawn on every side too, so the texture still tiles without a seam.
+    for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) {
+      if (cx + dx < -rad || cx + dx > w + rad || cy + dy < -rad || cy + dy > h + rad) continue;
+      g.fillRect(cx + dx - rad, cy + dy - rad, 2 * rad, 2 * rad);
+    }
   }
 }
 
@@ -199,7 +209,7 @@ export function floorTexture(f = { type: 'planks', color: BASE.oak, plank: 0.18 
       const n = f.type === 'carpet' ? 60000 : 9000;
       for (let i = 0; i < n; i++) {
         const v = r() > 0.5 ? 255 : 0;
-        g.fillStyle = `rgba(${v},${v},${v},${f.type === 'carpet' ? 0.06 : 0.04})`;
+        g.fillStyle = `rgba(${v},${v},${v},${f.type === 'carpet' ? 0.03 : 0.018})`;
         g.fillRect(r() * w, r() * h, 1 + r() * 2, 1 + r() * 2);
       }
     }
@@ -344,8 +354,8 @@ export function artTexture(seed) {
         g.stroke();
       }
     }
-    for (let i = 0; i < 9500; i++) {
-      g.fillStyle = r() > 0.5 ? '#fff3dc23' : '#2b211716';
+    for (let i = 0; i < 2500; i++) {
+      g.fillStyle = r() > 0.5 ? '#fff3dc12' : '#2b21170b';
       g.fillRect(r() * w, r() * h, 1 + r() * 7, 1);
     }
   }, { repeat: false });
