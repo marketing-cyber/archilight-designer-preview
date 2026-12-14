@@ -37,6 +37,8 @@ export const MESSAGES = {
     ? 'Keep the track at least 10 cm from the wall.'
     : 'Keep the track at least 10 cm from the corners, ceiling and floor.'),
   opening: () => 'This track crosses or comes too close to a window or door. Keep it 30 cm away.',
+  'units-ceiling': () => 'Lights on this track hang down into the kitchen cupboards or rangehood. Move the track at least 0.6 m from the back wall, or use shorter lights.',
+  'units-above': () => 'This track is too close above the kitchen cupboards: its lights would sit in them. Keep it 0.3 m above them, or move it to another wall or the ceiling.',
   units: () => 'This track runs behind the kitchen units (bench, wall cupboards, rangehood). Move it to another wall, or onto the ceiling.',
   'recess-surface': s => `Recessed track needs a plasterboard ${s}. Choose surface track instead.`,
   'wall-suspended': () => 'Hanging track goes on the ceiling only.',
@@ -57,6 +59,21 @@ export const MESSAGES = {
 const issue = (id, severity, where, message) => ({ id, severity, where, message });
 const surfaceWord = surface => (surface === 'ceiling' ? 'ceiling' : 'wall');
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+// The kitchen units stand out from the back wall (bench 0.6 m deep; cupboards and rangehood less).
+const UNITS_DEPTH_MM = 600;
+// A ceiling track over the kitchen units whose lights (or the hanging track itself) reach down into
+// them: the room's height of the units, taken from its wall-n 'units' opening.
+function unitsBelow(L, t) {
+  const units = L.room.openings.filter(o => o.kind === 'units' && o.wall === 'n');
+  if (!units.length || t.surface !== 'ceiling') return false;
+  const a = pointOf(L, t, 'start'), b = pointOf(L, t, 'end'), under = trackUnderside(L, t);
+  const at = k => ({ x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k });
+  const inside = (p, z) => p.y < UNITS_DEPTH_MM && units.some(o => p.x > o.u0 && p.x < o.u1 && z < o.v1);
+  if ([0, 0.25, 0.5, 0.75, 1].some(k => inside(at(k), under))) return true;
+  return L.lights.filter(l => l.track === t.id)
+    .some(l => inside(at(l.offsetMm / Math.max(1, t.lengthMm)), under - lightHeightMm(l)));
+}
 
 function checkPlacement(L, t, out) {
   if (t.surface === 'stand') return;   // a floor lamp: kept in the room by layout.js
@@ -84,11 +101,15 @@ function checkPlacement(L, t, out) {
     const wall = t.surface.slice(5);
     const [u0, u1] = along === 'u' ? [a0, a1] : [c, c];
     const [v0, v1] = along === 'v' ? [a0, a1] : [c, c];
+    // Kitchen units: a track behind them, or so close above them that its lights sit in them.
     const hits = L.room.openings.filter(o => o.wall === wall
       && u0 < o.u1 + (o.kind ? 0 : CLEAR_OPENING_MM) && u1 > o.u0 - (o.kind ? 0 : CLEAR_OPENING_MM)
-      && v0 < o.v1 + (o.kind ? 0 : CLEAR_OPENING_MM) && v1 > o.v0 - (o.kind ? 0 : CLEAR_OPENING_MM));
+      && v0 < o.v1 + CLEAR_OPENING_MM && v1 > o.v0 - CLEAR_OPENING_MM);
     if (hits.some(o => !o.kind)) out.push(issue('opening', 'problem', where, MESSAGES.opening()));
-    if (hits.some(o => o.kind === 'units')) out.push(issue('opening', 'problem', where, MESSAGES.units()));
+    const unit = hits.find(o => o.kind === 'units');
+    if (unit) out.push(issue('opening', 'problem', where, v0 >= unit.v1 ? MESSAGES['units-above']() : MESSAGES.units()));
+  } else if (unitsBelow(L, t)) {
+    out.push(issue('opening', 'problem', where, MESSAGES['units-ceiling']()));
   }
 }
 

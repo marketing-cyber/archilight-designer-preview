@@ -1383,14 +1383,14 @@ function select(ref) {
 // Phones: while the customer scrolls the catalogue or the List, the room shrinks to a small strip so
 // the choices get the screen; Show room, a touch on the room, picking an item or dragging a card
 // brings it back. The page is scrolled by the change, so what is under the finger stays put.
-function setCompact(on) {
+function setCompact(on, { shift = true } = {}) {
   const stage = $('.stage');
   if (!stage || app.compact === on || (on && !narrow())) return;
   const h0 = stage.getBoundingClientRect().height;
   app.compact = on;
   stage.classList.toggle('is-compact', on);
   const h1 = stage.getBoundingClientRect().height;
-  if (window.scrollY > 0 && h1 !== h0) window.scrollBy(0, h1 - h0);
+  if (shift && window.scrollY > 0 && h1 !== h0) window.scrollBy(0, h1 - h0);
 }
 
 function toast(text, { see = true, link = '' } = {}) {
@@ -1704,6 +1704,8 @@ function init() {
   document.addEventListener('pointerdown', cardDown);
   window.addEventListener('scroll', () => {
     if (window.scrollY < 160) app.compactFrom = 0;
+    // Back at the top of the list: the whole room again.
+    if (app.compact && window.scrollY < 24) { setCompact(false, { shift: false }); app.compactFrom = 320; return; }
     // Only while browsing the Add list: the List and Room tabs keep the whole room in view.
     if (!app.compact && !app.selected && !app.card && narrow() && app.tab === 'add' && window.scrollY > Math.max(160, app.compactFrom || 0)) setCompact(true);
   }, { passive: true });
