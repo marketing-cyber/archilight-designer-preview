@@ -99,3 +99,33 @@ export function quoteText(L, url = '') {
   ];
   return lines.join('\n');
 }
+
+// ---- Sending the quote from the page (archilight.nz /api/enquiry) ----------------------------------
+// The site's enquiry API takes these fields only, with these limits (archilight-site contact-api).
+export const ENQUIRY_LIMITS = { name: 100, email: 150, phone: 50, company: 150, projectType: 40, product: 160, sku: 160, message: 4000, website: 200 };
+export const PROJECT_TYPES = ['Residential', 'Workplace', 'Hospitality', 'Retail', 'Other'];
+const ROOM_PROJECT = { office: 'Workplace', hospitality: 'Hospitality', retail: 'Retail', corridor: 'Other' };
+export const projectTypeFor = (L) => ROOM_PROJECT[L.room.key] || (ROOMS[L.room.key]?.sector === 'residential' ? 'Residential' : '');
+
+// The JSON the enquiry API expects: the customer's details, their note, then the whole list with the
+// link back to the plan. A list too long for the message keeps its start and the link.
+export function enquiryPayload(L, url, f = {}) {
+  const cut = (s, n) => String(s ?? '').trim().slice(0, n);
+  const note = cut(f.note, 1000);
+  const list = quoteText(L, url);
+  let message = `${note ? `${note}\n\n` : ''}Plan from Archilight Light Studio:\n\n${list}`;
+  if (message.length > ENQUIRY_LIMITS.message) {
+    const tail = `\n\n(List shortened. The full plan: ${url})`;
+    message = message.slice(0, ENQUIRY_LIMITS.message - tail.length) + tail;
+  }
+  const skus = [...new Set(partsList(L).map((p) => p.code).filter(Boolean))];
+  let sku = '';
+  for (const s of skus) { const next = sku ? `${sku}, ${s}` : s; if (next.length > ENQUIRY_LIMITS.sku) break; sku = next; }
+  const room = ROOMS[L.room.key]?.label || 'Room';
+  const type = PROJECT_TYPES.includes(f.projectType) ? f.projectType : '';
+  return {
+    name: cut(f.name, ENQUIRY_LIMITS.name), email: cut(f.email, ENQUIRY_LIMITS.email), phone: cut(f.phone, ENQUIRY_LIMITS.phone),
+    company: cut(f.company, ENQUIRY_LIMITS.company), projectType: type,
+    product: cut(`Light Studio plan: ${room}`, ENQUIRY_LIMITS.product), sku, message, website: cut(f.website, ENQUIRY_LIMITS.website),
+  };
+}

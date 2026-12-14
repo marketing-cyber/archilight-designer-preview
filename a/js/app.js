@@ -3,7 +3,7 @@
 import { ROOMS, LIMITS } from './rooms.js';
 import * as C from './catalog.js';
 import * as T from './tracks.js';
-import { trackRows, partRows, quoteText, issueWhere } from './inroom.js';
+import { trackRows, partRows, quoteText, issueWhere, enquiryPayload, projectTypeFor, PROJECT_TYPES } from './inroom.js';
 import { wallFeatures, furnitureFor } from './furniture.js';
 import { DISTRIBUTOR, ENQUIRY_URL } from './schedule.js';
 import { encodeState, decodeState } from './state.js';
@@ -1151,10 +1151,10 @@ function renderList() {
     ${L.tracks.length ? `<div class="quote-part" id="quote-part">
       <div class="list-foot">
         <button type="button" class="parts-toggle" data-action="toggle-parts" aria-expanded="${Boolean(app.partsOpen)}" aria-controls="parts">${icon('parts')}<span>${nParts} parts to order</span>${icon('down', '', 'chev')}</button>
-        ${infoButton('quote-info', 'How the quote works', popText('We copy your tracks, lights, parts list and things to check, and open the Archilight enquiry form in a new tab.', 'Paste the list in and send it. Nothing is sent until you do.'))}
+        ${infoButton('quote-info', 'How the quote works', popText('Add your name and email, then Send. Archilight gets your tracks, lights, parts list and things to check, with a link back to this plan, and replies by email.', 'Nothing is sent until you press Send.'))}
       </div>
       ${partsHtml()}
-      ${app.quoteOpen ? quoteSteps() : `<p class="quote-note">We copy your list for you to paste into the Archilight enquiry form. Nothing is sent until you send it.</p>
+      ${app.quoteOpen === 'form' ? quoteForm() : app.quoteOpen === 'sent' ? quoteSent() : app.quoteOpen ? quoteSteps() : `<p class="quote-note">Send your list to Archilight from here. We reply by email.</p>
       <button type="button" class="primary quote" data-action="quote">${icon('send')}<span>Ask for a quote</span></button>`}
     </div>` : ''}
     <p class="distributor muted small">Sold in New Zealand by ${esc(DISTRIBUTOR.name)}</p>`; // no link until the Filo 48 products are in its shop
@@ -1193,7 +1193,7 @@ function setTab(tab, { focus = false } = {}) {
   if (focus) $(`#tab-${app.tab}`).focus();
 }
 
-// Quote → in the room bar: the List tab, with the same two quote steps (the list copied at once).
+// Quote → in the room bar: the List tab, with the quote form open.
 function openQuote() {
   setTab('list');
   if (!$('#quote-part')) { $('#chosen-heading')?.focus(); return; }
@@ -1245,7 +1245,73 @@ function quoteSteps() {
   </div>`;
 }
 
+// Sending the quote from the page: only archilight.nz may post to its enquiry API, so elsewhere (the
+// preview) Send falls back to copying the list for the enquiry form, and says why.
+const CAN_SEND = typeof location !== 'undefined' && location.origin === 'https://archilight.nz';
+const ENQUIRY_API = '/api/enquiry';
+function quoteForm() {
+  const f = (app.qf ||= { projectType: projectTypeFor(app.state) });
+  const v = (k) => esc(f[k] || '');
+  return `<form class="quote-form" id="quote-form" novalidate>
+    <div class="dims two">
+      <label>Name *<input name="name" autocomplete="name" maxlength="100" required value="${v('name')}"></label>
+      <label>Email *<input name="email" type="email" autocomplete="email" maxlength="150" required value="${v('email')}"></label>
+    </div>
+    <div class="dims two">
+      <label>Phone<input name="phone" type="tel" autocomplete="tel" maxlength="50" value="${v('phone')}"></label>
+      <label>Project type<select name="projectType"><option value="">Select…</option>${PROJECT_TYPES.map((t) => `<option${f.projectType === t ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+    </div>
+    <label>Company<input name="company" autocomplete="organization" maxlength="150" value="${v('company')}"></label>
+    <label>Note<textarea name="note" rows="3" maxlength="1000" placeholder="Where it is, timing, anything we should know">${v('note')}</textarea></label>
+    <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off"></label></div>
+    ${app.quoteError ? `<p class="field-msg" role="alert">${esc(app.quoteError)}</p>` : ''}
+    <button type="submit" class="primary quote"${app.sending ? ' disabled' : ''}>${icon('send')}<span>${app.sending ? 'Sending…' : 'Send to Archilight'}</span></button>
+    <p class="muted small">Your list and a link back to this plan go to contact@archilight.co.nz. <a href="https://archilight.nz/privacy/" target="_blank" rel="noopener">Privacy</a> · <button type="button" class="link" data-action="quote-copy">Copy the list instead</button></p>
+  </form>`;
+}
+function quoteSent() {
+  return `<div class="quote-steps" role="status"><p><b>${icon('check')} Sent.</b> Archilight will reply to ${esc(app.qf?.email || 'your email')}. Your plan stays here.</p></div>`;
+}
+async function sendQuote(form) {
+  const data = Object.fromEntries(new FormData(form));
+  app.qf = { ...app.qf, ...data };
+  if (!String(data.name || '').trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(data.email || '').trim())) {
+    app.quoteError = 'Please add your name and a valid email address.';
+    renderShop();
+    return $(`#quote-form [name="${String(data.name || '').trim() ? 'email' : 'name'}"]`)?.focus();
+  }
+  if (!CAN_SEND) {
+    app.quoteError = '';
+    app.quoteOpen = true;
+    toast('Sending from this page starts when Light Studio is on archilight.nz. For now your list is copied for the enquiry form.', { see: false });
+    return copyList();
+  }
+  app.sending = true; app.quoteError = ''; renderShop();
+  try {
+    const res = await fetch(ENQUIRY_API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(enquiryPayload(app.state, location.href, app.qf)) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.ok) throw new Error(out.error || 'Your enquiry could not be sent. Please try again, or copy the list instead.');
+    app.quoteOpen = 'sent';
+    toast('Sent to Archilight.', { see: false });
+  } catch (e) {
+    app.quoteError = e.message || 'Your enquiry could not be sent. Please try again, or copy the list instead.';
+  } finally {
+    app.sending = false;
+    renderShop();
+  }
+  return undefined;
+}
+
 async function askQuote() {
+  app.quoteOpen = 'form';
+  app.quoteError = '';
+  renderShop();
+  const box = $('#quote-form');
+  box?.scrollIntoView({ block: 'nearest' });
+  box?.querySelector('[name="name"]')?.focus({ preventScroll: true });
+}
+
+async function copyQuote() {
   app.quoteOpen = true;
   await copyList();
   const box = $('#quote-steps');
@@ -1545,6 +1611,7 @@ function onClick(e) {
     case 'add-to-track': select({ type: 'track', id: d.track }); app.cat = app.cat && app.cat !== 'tracks' ? app.cat : 'spot'; setTab('add'); return render();
     case 'add-track': return addTrack();
     case 'quote': return askQuote();
+    case 'quote-copy': return copyQuote();
     case 'room-size': {
       setTab('room');
       const det = $('#room-details');
@@ -1582,6 +1649,7 @@ function changeModel(id, code) {
 
 function onChange(e) {
   const t = e.target, d = t.dataset, L = app.state;
+  if (keepQuoteField(t)) return undefined;
   if (t.name === 'drop') {
     const row = trackRows(L).flatMap((x) => x.lights).find((x) => x.key === d.row);
     return row ? commit(T.setRowDrop(L, row.ids, t.value)) : render();
@@ -1616,8 +1684,11 @@ function onChange(e) {
   }
 }
 
+// What the customer types into the quote form is kept, so a redraw of the list does not lose it.
+const keepQuoteField = (t) => { if (!t.closest?.('#quote-form') || !t.name) return false; (app.qf ||= {})[t.name] = t.value; return true; };
 function onInput(e) {
   const t = e.target;
+  if (keepQuoteField(t)) return;
   if (t.id === 'search') {
     app.query = t.value;
     renderAdd();
@@ -1787,6 +1858,7 @@ function init() {
     el.addEventListener('change', onChange);
     el.addEventListener('input', onInput);
   }
+  $('#shop').addEventListener('submit', (e) => { if (e.target.id === 'quote-form') { e.preventDefault(); sendQuote(e.target); } });
   $('#reset-view').addEventListener('click', () => app.view3d?.resetView({ ease: true }));
   // Phones: Move, Lights and Daylight sit behind More (a second row of the view bar).
   $('#view-more').addEventListener('click', () => { app.moreOpen = !app.moreOpen; renderBars(); });
