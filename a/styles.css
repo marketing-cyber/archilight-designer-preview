@@ -729,6 +729,8 @@ body { background: var(--white); }
 .stage { grid-area: stage; grid-template-rows: auto minmax(0, 1fr); background: var(--white); }
 .stage-bar { height: 56px; padding: 0 16px 0 24px; border-bottom: 1px solid var(--hair); }
 .room-title { margin: 0; font: 600 var(--fs-block)/1 var(--f-body); color: var(--c-title); white-space: nowrap; }
+.room-title .room-sub { margin-left: 10px; font-weight: 400; font-size: 0.8em; color: var(--c-meta); }
+@media (max-width: 1100px) { .room-title .room-sub { display: none; } }
 .bar-right { display: flex; align-items: center; gap: 4px; }
 .stage-bar .icon-button { border: 0; border-radius: 0; background: none; color: var(--c-title); }
 .stage-bar .icon-button:hover:not(:disabled) { background: none; box-shadow: inset 0 -1px 0 var(--c-title); }

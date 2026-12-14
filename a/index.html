@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Archilight Lighting Designer</title>
-<meta name="description" content="Plan KC M7 track lights in a 3D room, then ask for a quote.">
+<title>Archilight Light Studio</title>
+<meta name="description" content="Archilight Light Studio: plan your lighting in 3D, then ask for a quote.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Italiana&display=swap">
@@ -14,7 +14,7 @@
 // through the import map), styles.css and app.js load with ?v=BUILD, so a browser never mixes
 // new and old files. MODULES must list every file in js/ (a local test checks it).
 (function () {
-  var BUILD = '2026-12-15b';
+  var BUILD = '2026-12-15d';
   var MODULES = ['aim', 'app', 'beams', 'calc', 'camera', 'catalog', 'data', 'decor-data', 'decor', 'furniture', 'ies-data', 'ies', 'ieslight', 'inroom', 'interior', 'model-data', 'models-files', 'models', 'plan', 'rooms', 'schedule', 'scheme', 'state', 'thumbs', 'tracks', 'view3d', 'wash'];
   var M7 = ['bom', 'catalog', 'constants', 'curves', 'drawings', 'grow', 'icons', 'layout', 'light', 'models3d', 'photos', 'pim', 'markers', 'popover', 'rules', 'shapes', 'soar', 'soar3d', 'view'];
   var imports = {
@@ -50,7 +50,7 @@
   <section class="stage" aria-label="3D room">
     <div class="stage-bar">
       <a class="site-logo bar-logo" href="https://archilight.nz/" aria-label="Archilight home"><img src="assets/logo.png" alt="Archilight" width="400" height="49"></a>
-      <h1 class="room-title">Lighting designer</h1>
+      <h1 class="room-title">Light Studio <small class="room-sub">Plan your lighting in 3D</small></h1>
       <div class="bar-right">
         <button type="button" class="icon-button" id="undo" aria-label="Undo last change" title="Undo last change" data-tip disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5 4 10l5 5M4 10h9a6 6 0 0 1 0 12"/></svg></button>
         <button type="button" class="icon-button" id="share" aria-label="Copy a link to this plan" title="Copy a link to this plan" data-tip><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/></svg></button>

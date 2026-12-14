@@ -95,6 +95,7 @@ export function quoteText(L, url = '') {
     '',
     ...(url ? [`Open this plan: ${url}`] : []),
     'Suggested list and light levels are estimates. Archilight confirms the final parts.',
+    'Planned with Archilight Light Studio.',
   ];
   return lines.join('\n');
 }
