@@ -477,6 +477,19 @@ function resultCard(e, inRoom) {
 
 // The Add tab's categories: tracks first (an empty room needs one), then the light types.
 const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear', 'Linear', 'linear'], ['pendant', 'Pendant', 'pendant'], ['wallwasher', 'Wall wash', 'wallwasher'], ['other', 'Other', 'other'], ['floor', 'Floor lamp', 'floor']];
+// An empty room: a small picture of a track with lights on it, one line on what a track is, and the
+// three steps as icons.
+const START_ART = `<svg class="start-art" viewBox="0 0 220 120" aria-hidden="true" focusable="false">
+  <defs><linearGradient id="start-beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d9a4" stop-opacity=".85"/><stop offset="1" stop-color="#f3d9a4" stop-opacity="0"/></linearGradient></defs>
+  <rect x="0" y="0" width="220" height="10" fill="#e8e6e1"/>
+  <rect x="18" y="10" width="184" height="7" rx="1" fill="#1c1c1c"/>
+  ${[52, 110, 168].map((x) => `<path d="M${x - 6} 34 L${x - 30} 112 H${x + 30} L${x + 6} 34Z" fill="url(#start-beam)"/><rect x="${x - 3}" y="17" width="6" height="7" fill="#1c1c1c"/><rect x="${x - 8}" y="22" width="16" height="13" rx="2" fill="#1c1c1c"/><rect x="${x - 6}" y="33" width="12" height="2" fill="#b8913f"/>`).join('')}
+</svg>`;
+const START_STEPS = [['track', 'Pick a track'], ['spot', 'Add lights'], ['send', 'Ask for a quote']];
+const START_CARD = `<span class="start-card">
+  <span class="start-top">${START_ART}<span class="start-text"><b>Start with a track</b><span>A slim rail on the ceiling. Lights clip on, slide along it and get their power from it.</span></span></span>
+  <span class="start-steps">${START_STEPS.map(([ic, t], i) => `<span class="start-step"><span class="start-no">${i + 1}</span>${icon(ic)}<span>${t}</span></span>`).join('<span class="start-arrow" aria-hidden="true">›</span>')}</span>
+</span>`;
 const catNow = () => (app.query.trim() ? null : app.cat || (app.state.tracks.length ? 'spot' : 'tracks'));
 const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceiling-wall': '2 + 2 m', 'soft-corner': 'Rounded corner, 90°', 'u-shape': 'Turns back, 180°' };
 // What each shape is for, in plain words (the (i) on its card).
@@ -1062,7 +1075,7 @@ function renderAdd() {
     hint.title = 'A floor lamp with a fixed pole: it plugs into a wall socket. Then pick it and add spot heads to its pole.';
   } else if (cat === 'tracks' && !L.tracks.length) {
     // An empty room: where to start, and what a track is.
-    hint.innerHTML = `<span class="start-card"><b>Start here: pick a track shape</b><span>A track is a slim rail on the ceiling (or a wall). It holds the lights and brings them power, so you can slide them anywhere along it.</span><ol><li>Pick a track shape below</li><li>Add lights to it</li><li>Ask for a quote</li></ol></span>`;
+    hint.innerHTML = START_CARD;
     hint.title = '';
   } else if (cat === 'tracks') {
     hint.innerHTML = `${icon('track')}<span>Tap to add, or drag into position</span>`;
