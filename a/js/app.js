@@ -1075,7 +1075,9 @@ function renderAdd() {
     hint.title = 'A floor lamp with a fixed pole: it plugs into a wall socket. Then pick it and add spot heads to its pole.';
   } else if (cat === 'tracks' && !L.tracks.length) {
     // An empty room: where to start, and what a track is.
-    hint.innerHTML = START_CARD;
+    // One line, folded: "New here? How it works". Opens to the picture and the three steps.
+    hint.innerHTML = `<details class="start-help"${app.startOpen ? ' open' : ''}><summary>${icon('info')}<span><b>New here?</b> How it works</span>${icon('down', '', 'chev')}</summary>${START_CARD}</details>`;
+    hint.querySelector('details').addEventListener('toggle', (e) => { app.startOpen = e.target.open; });
     hint.title = '';
   } else if (cat === 'tracks') {
     hint.innerHTML = `${icon('track')}<span>Tap to add, or drag into position</span>`;

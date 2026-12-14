@@ -1307,3 +1307,14 @@ body:has(.room-ask:not(:empty)) .toast { display: none; }
 @media (max-width: 599px) { .problem-pill { font-size: var(--fs-meta); } }
 .start-step svg { width: 28px !important; height: 28px !important; color: #f1efea; stroke: currentColor; }
 .start-no { left: calc(50% + 12px); }
+/* Empty room help: one folded line; open, the picture and three steps. */
+.add-hint:has(.start-help) { display: block; }
+.start-help { border: 1px solid var(--hair); background: var(--white); }
+.start-help summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; cursor: pointer; list-style: none; color: var(--c-body); font-size: var(--fs-meta); }
+.start-help summary::-webkit-details-marker { display: none; }
+.start-help summary b { color: var(--c-title); font-weight: 600; }
+.start-help summary > .ui-icon:first-child { width: 18px; height: 18px; color: var(--select, #b8913f); }
+.start-help summary .chev { margin-left: auto; transition: transform .2s; }
+.start-help[open] summary .chev { transform: rotate(180deg); }
+.start-help[open] summary { border-bottom: 1px solid var(--hair); }
+.start-help .start-card { border: 0; }
