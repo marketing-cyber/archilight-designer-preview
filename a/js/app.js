@@ -62,6 +62,12 @@ function commit(next, notices = [], { record = true, prev = app.state, hint = nu
   if (prev !== next) { app.quoteOpen = false; app.copyOk = false; app.copyText = ''; app.clearAsk = false; }
   app.state = next;
   app.notices = notices;
+  // Something added (phone): the room opens again so it shows, and stays open until the customer
+  // scrolls a good way further down the list.
+  if (prev && (next.lights.length > prev.lights.length || next.tracks.length > prev.tracks.length) && narrow()) {
+    setCompact(false);
+    app.compactFrom = window.scrollY + 320;
+  }
   app.hint = hint;
   // The first light: daylight would hide it, so the view turns to evening once (said in the hint).
   if (firstLight && app.dayPref && !app.dayHinted) {
@@ -466,7 +472,16 @@ function resultCard(e, inRoom) {
 // The Add tab's categories: tracks first (an empty room needs one), then the light types.
 const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear', 'Linear', 'linear'], ['pendant', 'Pendant', 'pendant'], ['wallwasher', 'Wall wash', 'wallwasher'], ['other', 'Other', 'other'], ['floor', 'Floor lamp', 'floor']];
 const catNow = () => (app.query.trim() ? null : app.cat || (app.state.tracks.length ? 'spot' : 'tracks'));
-const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceiling-wall': '2 + 2 m', 'soft-corner': '1.5 + 1.5 m, curved', 'u-shape': '1.5 + 1.5 m, curved' };
+const SHAPE_SIZE = { straight: '2 m', l: '2 + 2 m', rectangle: '4 × 2 m', 'ceiling-wall': '2 + 2 m', 'soft-corner': 'Rounded corner, 90°', 'u-shape': 'Turns back, 180°' };
+// What each shape is for, in plain words (the (i) on its card).
+const SHAPE_USE = {
+  straight: 'One line of lights, e.g. over a table, a bench or a corridor.',
+  l: 'Two lines meeting at a square corner: light two sides of a room.',
+  rectangle: 'A frame of track around the room: light every wall and the middle.',
+  'ceiling-wall': 'Runs along the ceiling and down a wall: light the ceiling side and the wall.',
+  'soft-corner': 'Like the L shape, but the corner is a smooth 90° curve (0.8 m radius).',
+  'u-shape': 'Goes out, curves back 180° and returns: two parallel lines joined by a curve.',
+};
 const shapeHit = (c, q) => C.norm(q).split(' ').filter(Boolean).every((w) => C.norm(`${c.name} ${c.label} track tracks`).split(' ').some((t) => t.startsWith(w)));
 
 // A track card: the shape drawing and its name. Drag it into the room, or tap to add it.
@@ -493,6 +508,7 @@ function shapePop(c) {
   const finName = fins.find((f) => f.code === finish)?.name || '';
   return `<span class="prod-pop track-pop" data-shape-pop="${c.shape}">
     <span class="prod-pop-head"><span class="prod-pop-pic"><img src="${TRACK_PHOTO(type, curved)}" alt="" loading="lazy" decoding="async"></span><span class="prod-pop-name"><b>${esc(name)}</b><small>M7 48 V track · ${esc(MOUNT_WORD[type])}</small></span></span>
+    <span class="pop-use">${esc(SHAPE_USE[c.shape] || c.label)}</span>
     <span class="prod-pop-tags"><span>48 V</span><span>${spec.profile.w} × ${spec.profile.h} mm</span><span>Cut to length on site</span></span>
     <span class="track-pop-parts">${SHAPE_PARTS[c.shape].map((p) => `<span>${esc(p)}</span>`).join('')}<small>Power feed and end caps go on your parts list.</small></span>
     <span class="track-pop-opt"><small>Fitting</small><span class="track-pop-chips">${types.map((m) => `<button type="button" class="opt-chip" data-add-type="${m.type}" aria-pressed="${m.type === type}">${esc(m.name)}</button>`).join('')}</span></span>
@@ -1017,6 +1033,10 @@ function renderAdd() {
   if (cat === 'floor') {
     hint.innerHTML = `${icon('floor')}<span>Tap to stand it in the room</span>`;
     hint.title = 'A floor lamp with a fixed pole: it plugs into a wall socket. Then pick it and add spot heads to its pole.';
+  } else if (cat === 'tracks' && !L.tracks.length) {
+    // An empty room: where to start, and what a track is.
+    hint.innerHTML = `<span class="start-card"><b>Start here: pick a track shape</b><span>A track is a slim rail on the ceiling (or a wall). It holds the lights and brings them power, so you can slide them anywhere along it.</span><ol><li>Pick a track shape below</li><li>Add lights to it</li><li>Ask for a quote</li></ol></span>`;
+    hint.title = '';
   } else if (cat === 'tracks') {
     hint.innerHTML = `${icon('track')}<span>Tap to add, or drag into position</span>`;
     hint.title = 'A tap puts a new track in the middle of the ceiling. Drag it to put it on a wall or another spot.';
@@ -1228,7 +1248,7 @@ async function ensure3d() {
       },
     });
     // Say once, on the first open, how to turn and slide the room (gone with the next change or pick).
-    if (!app.hint && !app.live) { app.hint = { text: MOVE_HINT() }; renderHint(); }
+    if (!app.hint && !app.live) { app.hint = { text: app.state.tracks.length ? MOVE_HINT() : START_HINT() }; renderHint(); }
   } catch {
     app.view3dFailed = true;
     for (const id of ['reset-view', 'view-3d', 'view-top', 'view-up', 'view-move', 'zoom-in', 'zoom-out']) $(`#${id}`).disabled = true;
@@ -1320,6 +1340,7 @@ async function renderStage() {
   draw3d();
 }
 
+const START_HINT = () => (narrow() ? 'Start here: pick a track shape below, then add lights to it.' : 'Start here: pick a track shape on the left, then add lights to it.');
 const MOVE_HINT = () => (matchMedia('(pointer: coarse)').matches
   ? 'One finger turns the room. Two fingers slide it.'
   : 'Drag to turn the room. Right-drag, or Move below, slides it.');
@@ -1662,7 +1683,10 @@ function init() {
   const stage = $('.stage');
   if (stage && window.ResizeObserver) new ResizeObserver(() => document.documentElement.style.setProperty('--stage-h', `${Math.round(stage.getBoundingClientRect().height)}px`)).observe(stage);
   document.addEventListener('pointerdown', cardDown);
-  window.addEventListener('scroll', () => { if (!app.compact && !app.selected && !app.card && narrow() && window.scrollY > 160) setCompact(true); }, { passive: true });
+  window.addEventListener('scroll', () => {
+    if (window.scrollY < 160) app.compactFrom = 0;
+    if (!app.compact && !app.selected && !app.card && narrow() && window.scrollY > Math.max(160, app.compactFrom || 0)) setCompact(true);
+  }, { passive: true });
   $('#show-room').addEventListener('click', () => setCompact(false));
   $('#view3d').addEventListener('pointerdown', () => setCompact(false));
   window.addEventListener('pointermove', (e) => {
@@ -1701,7 +1725,7 @@ function init() {
   $('#view-move').addEventListener('click', () => {
     app.moveMode = !app.moveMode;
     app.view3d?.setMoveMode(app.moveMode);
-    if (app.hint?.text === MOVE_HINT()) app.hint = null;
+    if (app.hint?.text === MOVE_HINT() || app.hint?.text === START_HINT()) app.hint = null;
     renderBars(); renderHint();
   });
   $('#zoom-in').addEventListener('click', () => app.view3d?.zoomBy(0.8));

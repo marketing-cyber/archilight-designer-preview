@@ -156,7 +156,9 @@ export function addReady(L, shape, { surface = 'ceiling', type = 'M7A', finish =
   };
   const first = one(NEW_TRACK_MM);
   if (first.ids.length) return { layout: first.layout, ids: first.ids, notice: first.notice || null };
-  const fit = Math.min(first.fitMm || 0, NEW_TRACK_MM);
+  // Shortened to fit: leave a comfortable gap at the ends (about 0.3 m from the walls), not the bare minimum.
+  const roomy = Math.floor(((first.fitMm || 0) - 400) / LENGTH_STEP_MM) * LENGTH_STEP_MM;
+  const fit = Math.min(roomy >= MIN_TRACK_MM ? roomy : first.fitMm || 0, NEW_TRACK_MM);
   if (fit >= MIN_TRACK_MM) {
     const r = one(fit);
     if (r.ids.length) return { layout: r.layout, ids: r.ids, notice: `Shortened to ${metres(fit)} m to fit.${r.notice ? ` ${r.notice}` : ''}` };

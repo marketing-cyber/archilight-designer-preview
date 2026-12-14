@@ -5,7 +5,7 @@ import { MIN_DROP_MM } from './m7/constants.js';
 import { partsList } from './m7/bom.js';
 import { check } from './m7/rules.js';
 import { TYPES } from './catalog.js';
-import { runName, runNo, CEILINGS, WALLS } from './tracks.js';
+import { runName, runNo, CEILINGS, WALLS, lightCardFor } from './tracks.js';
 import { runs, runLength } from './m7/layout.js';
 import { ROOMS } from './rooms.js';
 
@@ -69,6 +69,12 @@ export function quoteText(L, url = '') {
   const r = L.room;
   const room = ROOMS[r.key] || ROOMS.living;
   const issues = check(L);
+  // The light level is a check too: too dim or much brighter than the room needs.
+  const card = L.lights.length ? lightCardFor(L) : null;
+  const level = card && Number.isFinite(card.lux) ? `${card.lux} lx${Number.isFinite(card.target) ? ` (target ${card.target} lx)` : ''}` : '';
+  const levelIssue = card?.band === 'dim' ? `Light level: about ${level}, too dim. ${card.advice}`
+    : card?.band === 'bright' ? `Light level: about ${level}, brighter than needed. ${card.advice}` : '';
+  const checks = [...(levelIssue ? [`- ${levelIssue}`] : []), ...issues.map((i) => `- ${issueWhere(L, i)}: ${i.message}`)];
   const lines = [
     `Room: ${room.label}, ${m(r.length)} × ${m(r.width)} × ${m(r.height)} m (${label(CEILINGS, r.ceiling)} ceiling, ${label(WALLS, r.walls)} walls)`,
     '',
@@ -81,8 +87,9 @@ export function quoteText(L, url = '') {
     'Suggested parts list:',
     ...partRows(L).map((x) => `- ${x.qty} × ${x.name}${x.code ? ` [${x.code}]` : ''}: ${x.why}`),
     '',
-    issues.length ? 'Things to check (Archilight will check these):' : 'Things to check: none found.',
-    ...issues.map((i) => `- ${issueWhere(L, i)}: ${i.message}`),
+    ...(level && !levelIssue ? [`Light level: about ${level}, about right.`, ''] : []),
+    checks.length ? 'Things to check (Archilight will check these):' : 'Things to check: none found.',
+    ...checks,
     '',
     ...(url ? [`Open this plan: ${url}`] : []),
     'Suggested list and light levels are estimates. Archilight confirms the final parts.',

@@ -151,11 +151,13 @@ function placeRuns(L, was) {
     const seg = pieces.map(t => ({ t, a: { u: t.u, v: t.v }, b: { u: t.axis === 'u' ? t.u + t.lengthMm : t.u, v: t.axis === 'v' ? t.v + t.lengthMm : t.v } }));
     const us = seg.flatMap(x => [x.a.u, x.b.u]), vs = seg.flatMap(x => [x.a.v, x.b.v]);
     const u0 = Math.min(...us), v0 = Math.min(...vs), w = Math.max(...us) - u0, h = Math.max(...vs) - v0;
-    const roomU = N.length - 2 * C, roomV = N.width - 2 * C;
+    // Scaled down: about 0.3 m (10% of a small room) from the walls, never under the clearance.
+    const gap = (side) => Math.max(C, Math.min(300, Math.round(side * 0.1 / 50) * 50));
+    const roomU = N.length - 2 * gap(N.length), roomV = N.width - 2 * gap(N.width);
     let k = curved ? 1 : Math.min(1, w ? roomU / w : 1, h ? roomV / h : 1);
     // Not even 0.3 m sides would fit: left at its size (rules.js flags it).
     if (k < 1 && pieces.some(t => Math.round((t.lengthMm * k) / LENGTH_STEP_MM) * LENGTH_STEP_MM < MIN_TRACK_MM)) k = 1;
-    const sc = x => (k === 1 ? x : Math.round((x * k) / LENGTH_STEP_MM) * LENGTH_STEP_MM);
+    const sc = x => (k === 1 ? x : Math.floor((x * k) / LENGTH_STEP_MM + 1e-9) * LENGTH_STEP_MM);
     const w2 = sc(w), h2 = sc(h);
     // The middle at the same share of the room, then kept inside the clearances where it fits.
     const place = (c, oldSize, newSize, span) => {

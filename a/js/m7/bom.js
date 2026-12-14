@@ -1,7 +1,7 @@
 // M7 suggested parts list. partsList(layout) -> [{ code, name, qty, why, confirmed }].
 // Every line is a real catalogue code except the power supply line (code null).
 import { TRACKS, ACCESSORIES, variantByCode } from './catalog.js';
-import { trackPieces, buyNote, runs, linkedEnds, pointOf, metres, roundLength } from './layout.js';
+import { trackPieces, buyNote, runs, linkedEnds, pointOf, metres, roundLength, lightCct, lightBeam } from './layout.js';
 import { FEED_MAX_W, SUPPLY_HEADROOM, SUPPLY_SIZES_W } from './constants.js';
 import { curveByKey, curvePart } from './curves.js';
 import { isStand, soarByModel, SOAR_BASES, SOAR_FINISHES } from './soar.js';
@@ -50,7 +50,9 @@ export function partsList(L) {
     // Names like "Luna pendant" already say what they are; do not repeat the word.
     const word = LIGHT_WORD[found.family.type];
     const plain = found.family.name.toLowerCase().endsWith(word) ? found.family.name : `${found.family.name} ${word}`;
-    const name = `${plain}${finish ? `, ${finish}` : ''}`;
+    // Colour temperature and beam are ordered per light: each mix is its own line.
+    const cct = lightCct(l, found.variant), beam = lightBeam(l, found.variant);
+    const name = `${plain}${finish ? `, ${finish}` : ''}${cct ? `, ${cct} K` : ''}${beam ? `, ${beam}° beam` : ''}`;
     add('light', l.code, name, 'Light on the track', true);
   }
 
