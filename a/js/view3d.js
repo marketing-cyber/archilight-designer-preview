@@ -16,15 +16,15 @@ import { decorById, lumensOf, WALL_FACES } from './decor.js';
 import { productByHandle } from './plan.js';
 import { decorModel, downlightModel, trackHeadModel, realModel, aimHead, hangHead, emittersOf } from './models.js';
 import { GLB_HEADS } from './model-data.js';
-import { buildShell, furnitureModel, contactShadow, backdrop, useStyle } from './interior.js';
+import { buildShell, furnitureModel, contactShadow, backdrop, useStyle, plaster } from './interior.js';
 import { wallFeatures } from './furniture.js';
 import { endView, lookUpPose } from './camera.js';
 import { washDepth, washPeak, washProfile, washAlong } from './wash.js';
-import { trackMesh, lightMesh } from './m7/models3d.js';
+import { trackMesh, lightMesh, railMesh, poseHead } from './m7/models3d.js';
 import { curveAt } from './m7/curves.js';
 import { pointOf, surfacePoint, lightHeightMm, runOf, linkedEnds } from './m7/layout.js';
 import { TRACKS, variantByCode } from './m7/catalog.js';
-import { standFacing } from './m7/soar.js';
+import { standFacing, SOAR_BASES, soarByModel } from './m7/soar.js';
 import { soarBody, POLE_MM } from './m7/soar3d.js';
 import { lumensOf as m7Lumens } from './m7/light.js';
 
@@ -32,18 +32,18 @@ const EXPOSURE_K = 3.5;    // exposure = EXPOSURE_K / target lux (3.5: a little 
 // Night is never black: a soft base fill, as if the room's own lights were dimmed low, so walls, floor
 // and furniture read clearly and the M7 light pools still stand out. Picture only: the light-level
 // estimate (calc.js) does not see these.
-const NIGHT_FILL = 0.15;   // hemisphere fill with the lights on at night, × target lux
-const EMPTY_FILL = 0.5;    // no lights chosen yet (or no window): the room's own lights on, soft and even
-const OFF_FILL = 0.45;     // lights chosen but switched off: everything easy to see
+const NIGHT_FILL = 0.18;   // hemisphere fill with the lights on at night, × target lux
+const EMPTY_FILL = 0.33;    // no lights chosen yet (or no window): the room's own lights on, soft and even
+const OFF_FILL = 0.16;     // lights chosen but switched off: everything easy to see
 const NOWIN_FILL = 0.3;    // same, in a room with no window (a corridor): its far end must not sink into the dark
-const BOUNCE = 0.18;       // light bounced off walls and ceiling while the lights are on, × target lux
+const BOUNCE = 0.15;       // light bounced off walls and ceiling while the lights are on, × target lux
 const BACKDROP = ['#ebebeb', '#d5d5d5']; // outside the room: light neutral grey, day and night
 const WHITE_BALANCE = 0.5; // 0 = raw black-body colour, 1 = white; eyes adapt, so 3000K reads warm, not orange
-const DAY_SKY = 1.5;        // daylight hemisphere, × target lux
-const DAY_SUN = 0.9;        // daylight directional, × target lux. With DAY_SKY: after DAY_ADAPT, clearly brighter than night
+const DAY_SKY = 1.03;        // daylight hemisphere, × target lux
+const DAY_SUN = 1.18;        // daylight directional, × target lux. With DAY_SKY: after DAY_ADAPT, clearly brighter than night
 const DAY_ADAPT = 2.2;      // by day the eye adapts: exposure ÷ this, so lamps read as on but not glaring
 const STONE_CAP = 0.55;    // alabaster: a soft glow that keeps its veining (it is lit through the stone, not a bare LED)
-const GLOW_CAP = 1.4;      // brightest glow, in display units after exposure (keeps a warm tint, not flat white)
+const GLOW_CAP = 2.2;      // brightest glow, in display units after exposure (keeps a warm tint, not flat white)
 const MAX_DECOR_LIGHTS = 10; // beyond this, extra decorative fittings glow but cast no light (GPU limits)
 const ACCENT = 0xb08d57; // gold: end dots and handles, as the panel's selection colour
 const BEAM_LINE = 0x7a746a; // warm mid grey: beam coverage outlines, readable on pale walls and oak (not tone-mapped)
@@ -53,7 +53,7 @@ const same = (a, ref) => a.type === ref.type && a.id === ref.id && (ref.end === 
 const GHOST_OK = 0xb08d57;  // where a dragged thing will land (gold, the selection colour)
 const GHOST_BAD = 0xc8352b; // it cannot go there
 const CEILING = '#f2f1ed';  // matt white paint
-const CEILING_FILL = 0.6;  // light reaching the ceiling from the lit room below (uplight bounce), × target lux;
+const CEILING_FILL = 0.24;  // light reaching the ceiling from the lit room below (uplight bounce), × target lux;
                            // shown as the ceiling's own glow (emissive), so no light shines up onto the
                            // undersides of furniture, cushions and rugs
 const FINISH_ENV = 0.55;   // tracks and light bodies see a soft neutral room, in display units, so their
@@ -95,12 +95,10 @@ function ceilingShade() {
   ceilTex = new THREE.CanvasTexture(c);
   return ceilTex;
 }
-const HALO = 0.55;     // a lit lens's halo, display brightness at its middle
-const HALO_SIZE = 3;  // halo across, × the head's size (at least 6 cm)
-const POOL = 0.22;    // brightest a light pool adds, in display units
-const POOL_GAIN = 0.2; // pool brightness per (illuminance × exposure / π)
+const HALO = 0.31;     // a lit lens's halo, display brightness at its middle
+const HALO_SIZE = 2.6;  // halo across, × the head's size (at least 6 cm)
 
-const ROOM_FOV = 38, UP_FOV = 60;  // a person's wide view when standing in the room
+const ROOM_FOV = 34, UP_FOV = 60;  // a person's wide view when standing in the room
 const UP_EYE = 1.5, UP_FOV_MAX = 85; // Look up: eye height (m); the widest view it widens to
 
 export class View3D {
@@ -110,7 +108,7 @@ export class View3D {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    // Only IES track lights cast shadows (three.js projects their profile texture through the shadow map).
+    // Shadows for daylight and for the projected IES profiles.
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     // Shadows don't depend on the camera: render them only after the scene changes (rebuild).
@@ -168,6 +166,10 @@ export class View3D {
     new ResizeObserver(() => this.resize()).observe(host);
     this.resize();
     this.paused = false;
+    // The drawing buffer is preserved. Idle phones need no more WebGL frames
+    // until the camera or scene changes. Keep the DOM controls responsive.
+    const lastEye = new THREE.Vector3(), lastRotation = new THREE.Quaternion();
+    this.renderer.domElement.addEventListener('webglcontextrestored', () => { this.dirty = true; });
     const tick = () => {
       requestAnimationFrame(tick);
       if (this.paused) return; // hidden behind "My room photo": no GPU work
@@ -177,10 +179,16 @@ export class View3D {
       this.watchMoving();
       // (Not while the picked item's toolbar shows: on a phone they would overlap.)
       if (++this.frameNo % 15 === 0) this.centreChip.hidden = Boolean(this.tween) || !this.input || Boolean(this.on.toolsShown?.()) || this.mode === 'up' || this.roomInView() >= 1 / 3;
-      this.hideNearWalls();
-      this.updateMarkers();
-      this.renderer.render(this.scene, this.camera);
-      this.placeBeamLabel();
+      if (this.dirty || lastEye.distanceToSquared(this.camera.position) > 1e-12
+          || 1 - Math.abs(lastRotation.dot(this.camera.quaternion)) > 1e-12) {
+        this.hideNearWalls();
+        this.updateMarkers();
+        this.renderer.render(this.scene, this.camera);
+        this.placeBeamLabel();
+        lastEye.copy(this.camera.position);
+        lastRotation.copy(this.camera.quaternion);
+        this.dirty = false;
+      }
       this.on.onFrame?.();
     };
     tick();
@@ -189,6 +197,7 @@ export class View3D {
   resize() {
     const w = this.host.clientWidth, h = this.host.clientHeight;
     if (!w || !h) return;
+    this.dirty = true;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -246,6 +255,7 @@ export class View3D {
 
   setFov(fov) {
     if (this.camera.fov === fov) return;
+    this.dirty = true;
     this.camera.fov = fov;
     this.camera.updateProjectionMatrix();
   }
@@ -364,6 +374,15 @@ export class View3D {
     const dist = Math.max(0.15, Math.min(2.5, closeDistance(this.camera.fov, h, across * 1000)));
     this.controls.minDistance = Math.min(0.3, dist * 0.9);
     const dir = this.camera.getWorldDirection(new THREE.Vector3());
+    // From above a ceiling rail the adapter hides the optics. Drop just below
+    // the head on close-up, keeping the same side of the room in view.
+    if (pick && t.surface === 'ceiling' && dir.y < 0.38) {
+      dir.y = 0;
+      if (dir.lengthSq() < 0.001) dir.z = -1;
+      dir.normalize();
+      dir.y = 0.7;
+      dir.normalize();
+    }
     const to = { eye: aim.clone().addScaledVector(dir, -dist), target: aim };
     this.controls.maxPolarAngle = Math.PI * 0.9;
     this.glide(this.pose(), to, 900);
@@ -479,22 +498,42 @@ export class View3D {
 
   frame(L, W, H) {
     this.tween = null;
-    const span = Math.max(L, W);
     let target, dist;
+    const canvas = this.renderer.domElement;
+    const phone = canvas.clientWidth < 600 && canvas.clientHeight > 220;
+    const verticalFill = phone ? 0.8 : 0.88;
     if (this.input?.front === 'e') {
       // A corridor: a three-quarter view from its open end, a little to one side, looking down
       // its length; as close as it can be with the whole corridor in view (see camera.js).
-      const v = endView(L, W, H, Math.max(0.2, this.camera.aspect), this.camera.fov);
+      const v = endView(L, W, H, Math.max(0.2, this.camera.aspect), this.camera.fov, verticalFill - 0.04);
       target = new THREE.Vector3(...v.target);
       this.camera.position.set(...v.eye);
       dist = this.camera.position.distanceTo(target);
     } else {
-      // Straight in from the front, raised: the back wall faces you and both side walls show,
-      // like a stage or a dollhouse. Far enough back that the whole room fits at this canvas shape.
-      target = new THREE.Vector3(0, H * 0.35, -W * 0.1);
-      const dir = new THREE.Vector3(0, H + span * 0.55 - H * 0.35, W * 0.6 + span * 1.05).normalize();
-      dist = this.fitDistance(target, dir, L, W, H) * 1.06;
+      // Look slightly across the furniture. Centre the projected silhouette, including
+      // the slab, so a narrow viewport doesn't cut off the nearer corner.
+      const yaw = Math.min(0.115, L / (8 * Math.max(W, H)));
+      const dir = new THREE.Vector3(yaw, 0.36 + Math.min(0.12, W / L * 0.09), 1).normalize();
+      const right = new THREE.Vector3(dir.z, 0, -dir.x).normalize();
+      const up = dir.clone().cross(right);
+      target = new THREE.Vector3(0, H / 2 - 0.06, 0);
+      for (let i = 0; i < 4; i++) {
+        dist = this.fitDistance(target, dir, L + 0.18, W + 0.18, H, verticalFill) * 1.045;
+        const bounds = new THREE.Box2();
+        for (const x of [-L / 2, L / 2]) for (const y of [-0.12, H]) for (const z of [-W / 2, W / 2]) {
+          const v = new THREE.Vector3(x, y, z).sub(target);
+          bounds.expandByPoint(new THREE.Vector2(v.dot(right), v.dot(up)).divideScalar(dist - v.dot(dir)));
+        }
+        const mid = bounds.getCenter(new THREE.Vector2());
+        target.addScaledVector(right, mid.x * dist * 0.8).addScaledVector(up, mid.y * dist * 0.8);
+      }
       this.camera.position.copy(target).addScaledVector(dir, dist);
+    }
+    // The view toolbar overlays the lower edge. Keep the floor in the clear.
+    if (phone) {
+      const rise = dist * Math.tan(this.camera.fov * Math.PI / 360) * 0.094;
+      this.camera.position.y -= rise;
+      target.y -= rise;
     }
     this.controls.target.copy(target);
     this.lastTarget = null; // a new starting point, not a pan
@@ -542,7 +581,7 @@ export class View3D {
   }
 
   // Camera distance along `dir` (target → camera) at which every corner of the room box is in view.
-  fitDistance(target, dir, L, W, H) {
+  fitDistance(target, dir, L, W, H, verticalFill = 1) {
     const forward = dir.clone().negate();
     const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
     const up = new THREE.Vector3().crossVectors(right, forward).normalize();
@@ -552,7 +591,7 @@ export class View3D {
     for (const x of [-L / 2, L / 2]) for (const y of [0, H]) for (const z of [-W / 2, W / 2]) {
       const v = new THREE.Vector3(x, y, z).sub(target);
       const depth = v.dot(dir);
-      d = Math.max(d, depth + Math.abs(v.dot(right)) / tanH, depth + Math.abs(v.dot(up)) / tanV);
+      d = Math.max(d, depth + Math.abs(v.dot(right)) / tanH, depth + Math.abs(v.dot(up)) / (tanV * verticalFill));
     }
     return d;
   }
@@ -588,7 +627,8 @@ export class View3D {
       for (const m of [].concat(o.material || [])) {
         if (!m.userData.glow) continue;
         m.emissive = color.clone();
-        m.emissiveIntensity = intensity;
+        m.emissiveIntensity = m.userData.stone ? intensity * STONE_CAP / GLOW_CAP
+          : m.userData.opal ? intensity * 0.42 : intensity;
         // Lit alabaster shows its own glow; it barely reflects the lamp inside it (no blown-out face).
         if (m.userData.stone) m.color.set(m.userData.base).multiplyScalar(intensity > 0 ? 0.25 : 1);
       }
@@ -619,6 +659,7 @@ export class View3D {
 
   disposeGroup(g) {
     g.traverse((o) => {
+      if (o.isInstancedMesh) o.dispose();
       if (!o.geometry?.userData.shared) o.geometry?.dispose();
       [].concat(o.material || []).forEach((m) => { if (!m.userData.shared) m.dispose(); });
       if (o.isLight) o.shadow?.dispose?.();
@@ -638,19 +679,26 @@ export class View3D {
     this.staticRoot.add(shell.root);
     // The ceiling: faces down only, so the dollhouse view from above looks straight through it.
     const { length: RL, width: RW, height: RH } = inp.room;
-    this.ceilingMat = new THREE.MeshStandardMaterial({ color: CEILING, roughness: 0.95, emissiveMap: ceilingShade() });
+    this.ceilingMat = new THREE.MeshStandardMaterial({ color: CEILING, roughness: 0.95, map: plaster(), emissiveMap: ceilingShade() });
     const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(RL, RW), this.ceilingMat);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.y = RH;
     ceiling.userData.ceiling = true;
     this.staticRoot.add(ceiling);
+    const rug = inp.furniture.find((f) => f.kind === 'rug');
+    const pieces = new Map();
     inp.furniture.forEach((f, i) => {
-      const g = furnitureModel(f, inp.room, i + 1);
+      // Repeat dining sets and workstations without rebuilding their buffers.
+      const repeat = ['chair', 'stool', 'task-chair', 'desk', 'cafe-table'].includes(f.kind);
+      const key = repeat && [f.kind, f.w, f.h, f.d, f.back].join('/');
+      const g = pieces.get(key)?.clone() || furnitureModel(f, inp.room, i + 1);
+      if (repeat && !pieces.has(key)) pieces.set(key, g);
       g.userData.piece = f;
       g.position.copy(this.at(f.x, f.y, 0));
       this.staticRoot.add(g);
       if (f.kind !== 'rug') {
         const sh = contactShadow(f);
+        if (rug && Math.abs(f.x - rug.x) < rug.w / 2 && Math.abs(f.y - rug.y) < rug.d / 2) sh.position.y += 0.012;
         sh.position.x = g.position.x;
         sh.position.z = g.position.z;
         this.staticRoot.add(sh);
@@ -658,6 +706,7 @@ export class View3D {
       g.traverse((o) => { if (o.userData.top) this.tops.push(o); if (o.isMesh && f.kind !== 'rug') o.castShadow = true; });
     });
     this.staticRoot.traverse((o) => { if (o.isMesh) o.receiveShadow = true; });
+    this.staticRoot.updateMatrixWorld(true);
   }
 
   // Hide each wall the camera is behind, so the room stays open like a model.
@@ -683,6 +732,7 @@ export class View3D {
     if (staticKey !== this.staticKey) { this.staticKey = staticKey; this.buildStatic(); }
 
     this.disposeGroup(this.root);
+    this.dirty = true;
     this.renderer.shadowMap.needsUpdate = true;
     this.pickables = [];
     this.lightMarkers = [];
@@ -697,8 +747,8 @@ export class View3D {
     // One stable callback, so a model still loading redraws the room once, not once per edit.
     const rebuildLater = (this.rebuildLater ||= () => this.rebuild());
     // Window: dusk blue at night, bright sky by day (in display units, like the glow).
-    this.glass.emissive.set(this.light.day ? '#dfe8f0' : '#3a4a5e');
-    this.glass.emissiveIntensity = (this.light.day ? 2.2 : 0.5) / this.renderer.toneMappingExposure;
+    this.glass.emissive.set(this.light.day ? '#f3faff' : '#6484ac');
+    this.glass.emissiveIntensity = (this.light.day ? 1.5 : 0.48) / this.renderer.toneMappingExposure;
 
     for (const d of inp.down) {
       const p = productByHandle(d.handle);
@@ -869,7 +919,7 @@ export class View3D {
     const switchedOn = Object.values(this.light.levels).some((x) => x > 0);
     const chosen = inp.down.length || inp.heads.length || inp.decor.length || inp.coveLmPerM || inp.m7?.lights.length;
     const anyLight = chosen && switchedOn;
-    this.root.add(new THREE.HemisphereLight(0xffffff, 0x8d7b68, t * (this.light.day ? DAY_SKY : anyLight ? (this.light.noWindow ? NOWIN_FILL : NIGHT_FILL) : chosen ? OFF_FILL : EMPTY_FILL)));
+    this.root.add(new THREE.HemisphereLight(this.light.day ? 0xebf3ff : 0xb3c9ea, this.light.day ? 0xb9a18b : 0x887268, t * (this.light.day ? DAY_SKY : anyLight ? (this.light.noWindow ? NOWIN_FILL : NIGHT_FILL) : chosen ? OFF_FILL : EMPTY_FILL)));
     // Bounce light follows the layers that light the room most.
     const bounce = anyLight ? Math.max(lv('ambient'), 0.6 * lv('task'), 0.35 * lv('decor'), 0.3 * lv('accent')) : 0;
     if (bounce > 0) this.root.add(new THREE.HemisphereLight(color, color.clone().multiplyScalar(0.6), t * BOUNCE * bounce));
@@ -879,10 +929,20 @@ export class View3D {
     // Half white-balanced again: bounced light reaching the ceiling is mixed, and paint reads white.
     const upColor = anyLight ? color.clone().lerp(new THREE.Color(0xffffff), 0.5) : new THREE.Color(0xffffff);
     this.ceilingMat.emissive.copy(upColor).multiply(this.ceilingMat.color)
-      .multiplyScalar(t * CEILING_FILL * (this.light.day ? DAY_ADAPT : 1) / Math.PI);
+      .multiplyScalar(t * CEILING_FILL * (this.light.day ? DAY_ADAPT : anyLight ? 1 : 0.5) / Math.PI);
     if (this.light.day) {
       const sun = new THREE.DirectionalLight(0xfff4e0, t * DAY_SUN);
-      sun.position.copy(this.at(-L, -W, H * 3));
+      sun.position.set(-1, 1.18, 0.42).normalize().multiplyScalar(Math.hypot(L, W, H));
+      // One cached depth map for all the furniture. Walls are cut away and never cast.
+      if (inp.m7) {
+        const radius = Math.hypot(L, W, H * 2) / 2;
+        sun.castShadow = true;
+        sun.shadow.mapSize.setScalar(1024);
+        Object.assign(sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, far: 4 * radius });
+        sun.shadow.camera.updateProjectionMatrix();
+        sun.shadow.normalBias = 0.009;
+        sun.shadow.bias = -0.00025;
+      }
       this.root.add(sun);
     }
   }
@@ -906,7 +966,7 @@ export class View3D {
     const spec = TRACKS.find((s) => s.type === t.type);
     const recessed = spec?.mounting === 'recessed';
     // Where lights meet the track: its underside (a recessed track's face is flush with the surface).
-    const below = recessed ? 0 : (spec?.profile.h ?? 0) / 1000;
+    const below = recessed ? 0.001 : (spec?.profile.h ?? 0) / 1000;
     return { a, b, X, Z, q, recessed, spec, below, face: t.surface === 'ceiling' || t.surface === 'stand' ? null : t.surface.slice(5) };
   }
 
@@ -937,13 +997,28 @@ export class View3D {
       if (face) { obj.userData.face = face; this.wallItems.push(obj); }
     };
     const selRun = this.selected?.type === 'track' ? runOf(L, this.selected.id) : [];
+    const ends = new Map(L.tracks.map((t) => [t.id, { start: 'open', end: 'open' }]));
+    const links = new Set();
+    const frames = new Map(L.tracks.map((t) => [t.id, this.m7Frame(L, t)]));
+    for (const t of L.tracks) for (const k of t.links) {
+      const next = frames.get(k.to);
+      if (!next) continue;
+      const p = frames.get(t.id)[k.end === 'start' ? 'a' : 'b'];
+      const to = k.toEnd ?? (p.distanceTo(next.a) < p.distanceTo(next.b) ? 'start' : 'end');
+      const kind = k.corner === 'curve' ? 'curve' : k.corner === 'cornerFlat' ? 'corner' : 'fold';
+      ends.get(t.id)[k.end] = ends.get(k.to)[to] = kind;
+    }
     for (const t of L.tracks) {
-      const f = this.m7Frame(L, t);
+      const f = frames.get(t.id);
       const stand = t.surface === 'stand';
       // The lamp's own matte white / black, drawn as the track white / black.
-      const g = this.trueFinish(trackMesh(THREE, stand ? { ...t, finish: t.finish === 'F01' ? 'F04' : 'F09' } : t));
+      const g = this.trueFinish(trackMesh(THREE, stand ? { ...t, finish: t.finish === 'F01' ? 'F04' : 'F09' } : t, ends.get(t.id)));
       if (stand) {
-        const body = this.trueFinish(soarBody(THREE, t.stand.model, t.finish));
+        const base = SOAR_BASES[soarByModel(t.stand.model).base];
+        const rear = (v, span, dir) => Math.abs(dir) < 1e-5 ? Infinity : (dir > 0 ? span - v : v) / Math.abs(dir);
+        const reach = Math.min(rear(t.u, L.room.length, f.Z.x), rear(t.stand.y, L.room.width, f.Z.z));
+        const lead = THREE.MathUtils.clamp((reach - base.d / 2 - 22) / 1100, 0.012, 0.6);
+        const body = this.trueFinish(soarBody(THREE, t.stand.model, t.finish, lead));
         body.position.copy(this.at(t.u / 1000, t.stand.y / 1000, 0));
         body.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), f.Z.clone().negate());
         place(body, null);
@@ -966,33 +1041,54 @@ export class View3D {
       // Recessed: the profile sits in the ceiling or wall, its face 1 mm proud of it.
       g.position.copy(f.a).add(f.b).multiplyScalar(0.5).addScaledVector(f.Z, f.recessed ? (f.spec.profile.h - 1) / 1000 : 0);
       place(g, f.face);
-      // A curve this track leads into: short straight pieces along its centre line, same profile and finish.
       for (const k of t.links) {
-        const c = k.corner === 'curve' && curveAt(t, k);
-        if (!c) continue;
-        const pts = c.points.map((p) => { const r = surfacePoint(L, t.surface, p.u, p.v); return this.at(r.x / 1000, r.y / 1000, r.z / 1000); });
-        const Z = new THREE.Vector3(...TOWARD[t.surface]);
-        // One curved piece: its short straight bits drawn as one object, picked and outlined as one.
-        const arc = new THREE.Group();
-        for (let i = 1; i < pts.length; i++) {
-          const a = pts[i - 1], b = pts[i], len = a.distanceTo(b);
-          if (len < 1e-4) continue;
-          const X = b.clone().sub(a).normalize(), Y = Z.clone().cross(X);
-          // 1 mm longer, so the pieces overlap and no seam shows on the outside of the bend.
-          const seg = this.trueFinish(trackMesh(THREE, { ...t, lengthMm: len * 1000 + 1 }));
-          seg.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
-          seg.position.copy(a).add(b).multiplyScalar(0.5).addScaledVector(Z, f.recessed ? (f.spec.profile.h - 1) / 1000 : 0);
-          arc.add(seg);
+        const p = k.end === 'start' ? f.a : f.b;
+        const key = [t.id, k.to].sort().join('/') + '/' + p.toArray().join(',');
+        if (links.has(key)) continue;
+        links.add(key);
+        const shift = f.recessed ? (f.spec.profile.h - 1) / 1000 : 0;
+        if (k.corner === 'cornerFlat') {
+          const { w, h } = f.spec.profile;
+          const joint = new THREE.Mesh(new THREE.BoxGeometry(w / 1000, w / 1000, h / 1000), g.children[0].material);
+          joint.quaternion.copy(f.q);
+          joint.position.copy(p).addScaledVector(f.Z, shift - h / 2000);
+          place(joint, f.face);
+          continue;
         }
+        if (k.corner !== 'curve') {
+          // Both rails stop at the casing of the return. Each leg carries
+          // one half of the 80 mm flexible connector in its slot.
+          const depth = f.recessed ? 0.001 : f.below;
+          const fold = new THREE.Mesh(new THREE.BoxGeometry(depth, f.spec.profile.w / 1000, depth), g.children[0].material);
+          fold.quaternion.copy(f.q);
+          fold.position.copy(p).addScaledVector(f.X, (k.end === 'start' ? 1 : -1) * depth / 2)
+            .addScaledVector(f.Z, -depth / 2);
+          place(fold, f.face);
+          continue;
+        }
+        const c = curveAt(t, k);
+        if (!c) continue;
+        const pts = c.points.map(({ u, v }) => {
+          const r = surfacePoint(L, t.surface, u, v);
+          return this.at(r.x / 1000, r.y / 1000, r.z / 1000).addScaledVector(f.Z, shift);
+        });
+        const arc = this.trueFinish(railMesh(THREE, t, pts, f.Z));
         place(arc, f.face);
         this.addPickable(arc, { type: 'track', id: t.id }, f.face);
       }
       if (t.type === 'M7H' && t.surface === 'ceiling' && t.dropMm > 0) {
-        for (const p of [f.a, f.b]) {
+        const spans = Math.ceil(t.lengthMm / 1000);
+        const inset = Math.min(0.12, 45 / t.lengthMm);
+        for (let i = 0; i <= spans; i++) {
+          const p = f.a.clone().lerp(f.b, inset + i / spans * (1 - 2 * inset));
           const len = H - p.y;
           const cable = new THREE.Mesh(new THREE.CylinderGeometry(0.0012, 0.0012, len, 6), new THREE.MeshBasicMaterial({ color: '#2a2a2a' }));
           cable.position.set(p.x, p.y + len / 2, p.z);
-          this.root.add(cable);
+          const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.011, 0.022, 16), g.children[0].material);
+          rose.position.set(p.x, H - 0.011, p.z);
+          const ferrule = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.005, 0.012, 12), g.children[0].material);
+          ferrule.position.set(p.x, p.y + 0.006, p.z);
+          this.root.add(cable, rose, ferrule);
         }
       }
       this.addPickable(g, { type: 'track', id: t.id }, f.face);
@@ -1017,25 +1113,21 @@ export class View3D {
       const t = L.tracks.find((x) => x.id === l.track);
       const found = variantByCode(l.code);
       if (!t || !found) continue;
-      const f = this.m7Frame(L, t);
+      const f = frames.get(t.id);
       let g;
       try { g = this.trueFinish(lightMesh(THREE, found.family, found.variant, l.finish, l.dropMm)); } catch { continue; }
       g.quaternion.copy(f.q);
       g.position.copy(f.a).addScaledVector(f.X, l.offsetMm / 1000).addScaledVector(f.Z, -f.below);
-      // Aim (room axes -> world): a tilted ceiling light turns about where it meets the track.
       const a = aims[l.id];
-      const aimW = a ? new THREE.Vector3(a.x, a.z, a.y).normalize() : null;
-      if (aimW && t.surface === 'ceiling' && aimW.y > -0.9999) {
-        g.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), aimW));
-      }
+      const dir = a ? new THREE.Vector3(a.x, a.z, a.y).normalize() : f.Z.clone().negate();
+      const local = dir.clone().applyQuaternion(f.q.clone().invert());
+      const pos = poseHead(THREE, g, found, local, lightHeightMm(l, found)).applyQuaternion(f.q).add(g.position);
+      const out = found.family.adjustable ? dir : f.Z.clone().negate();
       g.traverse((o) => { for (const m of [].concat(o.material || [])) if (m.polygonOffset) m.userData.glow = true; });
       const lm = m7Lumens(found.variant);
       this.lightUp(g, color, this.glowFor(lm, 0.003, level));
       place(g, f.face);
       this.addPickable(g, { type: 'light', id: l.id }, f.face);
-      const ceilAim = aimW && t.surface === 'ceiling' ? aimW : new THREE.Vector3(0, -1, 0);
-      const out = t.surface === 'ceiling' ? ceilAim : f.Z.clone().negate();
-      const pos = g.position.clone().addScaledVector(out, lightHeightMm(l, found) / 1000);
       // A soft glow on the head while it is too small on screen to find (a ring when picked).
       const picked = this.selected?.type === 'light' && this.selected.id === l.id;
       const mk = makeMarker(THREE, { acrossM: headAcrossMm(found) / 1000, picked, accent: `#${ACCENT.toString(16).padStart(6, '0')}` });
@@ -1044,8 +1136,6 @@ export class View3D {
       mk.userData.light = l.id;
       place(mk, f.face);
       this.lightMarkers.push(mk);
-      // Ceiling lights shine down (or as aimed); on a wall, down and out into the room.
-      const dir = t.surface === 'ceiling' ? ceilAim.clone() : f.Z.clone().negate().add(new THREE.Vector3(0, -1, 0)).normalize();
       sources.push({ pos, dir, lm, beam: l.beamDeg ?? found.variant.beamDeg ?? found.variant.beamRangeDeg?.[0] ?? 110, across: headAcrossMm(found) / 1000, face: f.face });
     }
     if (level > 0) this.glows(sources, color, level);
@@ -1068,46 +1158,26 @@ export class View3D {
       const pos = group.reduce((v, s) => v.add(s.pos), new THREE.Vector3()).divideScalar(group.length);
       const dir = group.reduce((v, s) => v.add(s.dir), new THREE.Vector3()).normalize();
       const lm = group.reduce((n, s) => n + s.lm, 0);
-      this.spot(pos, pos.clone().add(dir), { lm, beam: group[0].beam }, color, level);
+      // Soften narrow, high-candela hot spots without changing the calculated lux.
+      const beam = group[0].beam;
+      const peak = peakCandela(lm, beam);
+      const knee = 10 * this.input.target;
+      const gain = 1 / Math.sqrt(1 + peak / knee);
+      this.spot(pos, pos.clone().add(dir), { lm, beam: Math.min(115, beam * 1.09) }, color, level * gain);
     }
   }
 
-  // What makes a lit light read as on (like a render): a soft halo on each lens, and a soft pool
-  // of light where its beam first lands (the floor, a table, the wall). The spotlights (a few
-  // shared) do the real lighting; these are drawn on top, additive, so each head shows its own.
+  // A halo follows each aperture. Spotlights put the actual pool on the receiving
+  // geometry, so it wraps over a sofa or worktop edge and cannot float in space.
   glows(sources, color, level) {
-    const tex = glowTexture(), exp = this.renderer.toneMappingExposure;
-    const solid = [];
-    this.staticRoot.traverse((o) => { if (o.isMesh && !o.userData.ceiling && !o.userData.shadow && o.material && !o.material.transparent) solid.push(o); });
-    const ray = new THREE.Raycaster();
+    const tex = glowTexture();
     for (const s of sources) {
-      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: color.clone().lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar(HALO * level), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }));
-      halo.scale.setScalar(Math.max(0.06, s.across * HALO_SIZE));
+      const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color: color.clone().lerp(new THREE.Color(1, 1, 1), 0.5).multiplyScalar(HALO * level * (this.light.day ? 0.42 : 1)), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true }));
+      halo.scale.setScalar(THREE.MathUtils.clamp(s.across * HALO_SIZE, 0.06, 0.24));
       halo.position.copy(s.pos).addScaledVector(s.dir, 0.004);
       halo.raycast = () => {};
       this.root.add(halo);
       if (s.face) { halo.userData.face = s.face; this.wallItems.push(halo); }
-      ray.set(s.pos.clone().addScaledVector(s.dir, 0.03), s.dir);
-      ray.far = 12;
-      const hit = ray.intersectObjects(solid, false)[0];
-      if (!hit?.face) continue;
-      const d = hit.distance + 0.03;
-      const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-      if (n.dot(s.dir) > 0) n.negate();
-      const r = Math.min(1.4, Math.max(0.08, d * Math.tan((s.beam * Math.PI) / 360) * 1.25));
-      const E = (peakCandela(s.lm, s.beam) / (d * d)) * Math.max(0.2, -n.dot(s.dir));
-      const v = Math.min(POOL, (POOL_GAIN * E * exp) / Math.PI) * level;
-      if (v < 0.01) continue;
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(2 * r, 2 * r), new THREE.MeshBasicMaterial({ map: tex, color: color.clone().lerp(new THREE.Color(1, 1, 1), 0.4).multiplyScalar(v), blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }));
-      pool.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-      pool.position.copy(hit.point).addScaledVector(n, 0.004);
-      pool.raycast = () => {};
-      this.root.add(pool);
-      // On a wall: hidden with it when the camera is behind that wall.
-      for (let o = hit.object; o; o = o.parent) {
-        const face = Object.keys(this.walls || {}).find((k) => this.walls[k] === o);
-        if (face) { pool.userData.face = face; this.wallItems.push(pool); break; }
-      }
     }
   }
 
