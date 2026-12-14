@@ -69,15 +69,21 @@ function rng(seed) {
 }
 
 const texCache = new Map();
+const TEX_SCALE = typeof window !== 'undefined' && window.matchMedia && !window.matchMedia('(max-width: 760px)').matches ? 2 : 1;
 function canvasTexture(key, size, draw, { repeat = true, color = true } = {}) {
   if (texCache.has(key)) return texCache.get(key);
   const c = document.createElement('canvas');
-  c.width = size[0]; c.height = size[1];
-  draw(c.getContext('2d'), c.width, c.height);
+  // Drawn at twice the pixels on a large screen (same picture, sharper close up); phones keep 1x to
+  // save memory. The drawing code always sees the nominal size.
+  const k = TEX_SCALE;
+  c.width = size[0] * k; c.height = size[1] * k;
+  const g = c.getContext('2d');
+  g.scale(k, k);
+  draw(g, size[0], size[1]);
   const t = new THREE.CanvasTexture(c);
   if (color) t.colorSpace = THREE.SRGBColorSpace;
   if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.anisotropy = 4;
+  t.anisotropy = 16; // three.js caps this to what the GPU supports: floors stay sharp at a low angle
   texCache.set(key, t);
   return t;
 }

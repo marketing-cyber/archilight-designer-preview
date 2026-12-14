@@ -101,6 +101,9 @@ const HALO_SIZE = 2.6;  // halo across, × the head's size (at least 6 cm)
 const ROOM_FOV = 34, UP_FOV = 60;  // a person's wide view when standing in the room
 const UP_EYE = 1.5, UP_FOV_MAX = 85; // Look up: eye height (m); the widest view it widens to
 
+// Mouse pointer over the room when a drag turns it: a round arrow (falls back to all-scroll).
+const ROTATE_CURSOR = "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cg fill='none' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 14a8 8 0 1 1-2.6-5.9' stroke='white' stroke-width='5'/%3E%3Cpath d='M20.5 3.5v5h-5' stroke='white' stroke-width='5'/%3E%3Cpath d='M22 14a8 8 0 1 1-2.6-5.9' stroke='%231b1b1b' stroke-width='2'/%3E%3Cpath d='M20.5 3.5v5h-5' stroke='%231b1b1b' stroke-width='2'/%3E%3Ccircle cx='14' cy='14' r='1.6' fill='%231b1b1b' stroke='white' stroke-width='1'/%3E%3C/g%3E%3C/svg%3E\") 14 14, all-scroll";
+
 export class View3D {
   constructor(host, handlers = {}) {
     this.host = host;
@@ -114,6 +117,7 @@ export class View3D {
     // Shadows don't depend on the camera: render them only after the scene changes (rebuild).
     this.renderer.shadowMap.autoUpdate = false;
     host.appendChild(this.renderer.domElement);
+    this.renderer.domElement.style.cursor = ROTATE_CURSOR;
     this.scene = new THREE.Scene();
     this.scene.background = backdrop(...BACKDROP);
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.05, 300);
@@ -245,8 +249,12 @@ export class View3D {
     c.mouseButtons.LEFT = on ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
     c.mouseButtons.RIGHT = on ? THREE.MOUSE.ROTATE : THREE.MOUSE.PAN;
     c.touches.ONE = on ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
-    this.renderer.domElement.style.cursor = on ? 'grab' : '';
+    this.renderer.domElement.style.cursor = this.idleCursor();
   }
+
+  // The mouse pointer says what a drag does: turn the room (round arrow), slide it (four arrows),
+  // or pick up a track or light (open hand, closed while dragging).
+  idleCursor() { return this.moveMode ? 'move' : ROTATE_CURSOR; }
 
   setMode(mode, { ease = true } = {}) {
     this.mode = ['top', 'up'].includes(mode) ? mode : 'room';
@@ -293,10 +301,11 @@ export class View3D {
     this.controls.target.copy(target);
     this.lastTarget = null;
     const d = eye.distanceTo(target);
-    this.controls.minDistance = Math.min(0.6, d * 0.5);
-    this.controls.maxDistance = Math.max(d * 1.3, d + 0.3);
-    this.controls.minPolarAngle = Math.PI * 0.58;  // always below the ceiling, looking up
-    this.controls.maxPolarAngle = Math.PI * 0.85;
+    this.controls.minDistance = Math.min(0.3, d * 0.3);
+    this.controls.maxDistance = Math.max(d * 2, d + 1);
+    // Free to look from almost level (about 5 degrees up) to almost straight up (about 85 degrees).
+    this.controls.minPolarAngle = Math.PI * 0.53;
+    this.controls.maxPolarAngle = Math.PI * 0.97;
     this.controls.update();
     this.userMoved = false;
   }
@@ -963,7 +972,7 @@ export class View3D {
       if (inp.m7) {
         const radius = Math.hypot(L, W, H * 2) / 2;
         sun.castShadow = true;
-        sun.shadow.mapSize.setScalar(1024);
+        sun.shadow.mapSize.setScalar(window.matchMedia('(max-width: 760px)').matches ? 1024 : 2048);
         Object.assign(sun.shadow.camera, { left: -radius, right: radius, top: radius, bottom: -radius, far: 4 * radius });
         sun.shadow.camera.updateProjectionMatrix();
         sun.shadow.normalBias = 0.009;
@@ -1194,7 +1203,7 @@ export class View3D {
       // and joinery. Daylight uses its own map instead.
       if (!this.light.day && i === 0) {
         spot.castShadow = true;
-        spot.shadow.mapSize.setScalar(512);
+        spot.shadow.mapSize.setScalar(window.matchMedia('(max-width: 760px)').matches ? 512 : 1024);
         spot.shadow.normalBias = 0.009;
         spot.shadow.bias = -0.0004;
       }
@@ -1592,7 +1601,10 @@ export class View3D {
         if (target) this.on.onMove?.(this.drag.ref, target);
         return;
       }
-      if (e.target === el && e.pointerType === 'mouse' && !e.buttons) el.style.cursor = this.pick(e) ? 'grab' : '';
+      if (e.target !== el || e.pointerType !== 'mouse') return;
+      if (!e.buttons) el.style.cursor = this.pick(e) ? 'grab' : this.idleCursor();
+      // Dragging the room: right button (or the left in move mode) slides it, else it turns.
+      else el.style.cursor = (e.buttons & 2) || ((e.buttons & 1) && this.moveMode) ? 'move' : ROTATE_CURSOR;
     });
 
     const end = (e) => {
@@ -1600,7 +1612,7 @@ export class View3D {
         const { ref, moved } = this.drag;
         this.drag = null;
         this.controls.enabled = true;
-        el.style.cursor = '';
+        el.style.cursor = this.idleCursor();
         if (moved) { this.on.onDrop?.(ref); this.lastPick = null; } else {
           const at = this.press?.point ?? null;
           this.on.onSelect?.(ref);

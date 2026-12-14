@@ -424,12 +424,7 @@ function productPop(e, codeLine = '') {
     <span class="prod-pop-head"><span class="prod-pop-pic">${pic(e.model, null, e.type, true)}</span><span class="prod-pop-name"><b>${esc(e.name)}</b><small>${esc(C.TYPES[e.type])}${vs.length > 1 ? ` · ${vs.length} sizes` : ''}</small></span></span>
     <span class="prod-pop-tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</span>
     ${fin.length ? `<span class="prod-pop-colours" role="img" aria-label="${esc(`Colours: ${fin.map((f) => f.name).join(', ')}`)}">${fin.map((f) => `<span class="swatch dot" style="background:${C.swatch(f.code)}" title="${esc(f.name)}"></span>`).join('')}</span>` : ''}
-    ${codeLine ? `<small class="prod-pop-code">${codeLine}</small>` : vs.map((x) => `
-      <small class="model-facts">
-        <b>${esc(x.model)}</b> ${esc(sizeWord(e.type, x))}
-        <span>${esc(x.code || 'Code to be confirmed')}</span>
-        ${useLine(e.type, x) ? `<span title="Rough guide to the pool of light on the floor at this ceiling height">${esc(useLine(e.type, x))}</span>` : ''}
-      </small>`).join('')}
+    ${codeLine ? `<small class="prod-pop-code">${codeLine}</small>` : ''}
   </span>`;
 }
 
@@ -486,7 +481,7 @@ const CATS = [['tracks', 'Tracks', 'track'], ['spot', 'Spot', 'spot'], ['linear'
 // three steps as icons.
 const START_ART = `<svg class="start-art" viewBox="0 0 220 120" aria-hidden="true" focusable="false">
   <defs><linearGradient id="start-beam" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3d9a4" stop-opacity=".85"/><stop offset="1" stop-color="#f3d9a4" stop-opacity="0"/></linearGradient></defs>
-  <rect x="0" y="0" width="220" height="10" fill="#e6e6e6"/>
+  <rect x="0" y="0" width="220" height="10" fill="#e8e6e1"/>
   <rect x="18" y="10" width="184" height="7" rx="1" fill="#1c1c1c"/>
   ${[52, 110, 168].map((x) => `<path d="M${x - 6} 34 L${x - 30} 112 H${x + 30} L${x + 6} 34Z" fill="url(#start-beam)"/><rect x="${x - 3}" y="17" width="6" height="7" fill="#1c1c1c"/><rect x="${x - 8}" y="22" width="16" height="13" rx="2" fill="#1c1c1c"/><rect x="${x - 6}" y="33" width="12" height="2" fill="#b8913f"/>`).join('')}
 </svg>`;
@@ -584,7 +579,7 @@ function renderResults() {
   app.resultsKey = key;
   const box = $('#results');
   if (!n) {
-    box.innerHTML = `<p class="muted empty-results">No results for “${esc(app.query)}”. Try a name or order code. <button type="button" class="link" data-action="clear-search">Show all</button></p>`;
+    box.innerHTML = `<p class="muted empty-results">No match for “${esc(app.query)}”. <button type="button" class="link" data-action="clear-search">Show all</button></p>`;
     return;
   }
   const note = [
@@ -1066,7 +1061,7 @@ function renderAdd() {
   const focused = document.activeElement?.id === 'search';
   if (!$('#search')) {
     $('#shop-search').innerHTML = `
-      <label class="search">${icon('search')}<span class="sr">Search tracks and lights</span><input id="search" type="search" placeholder="Search tracks and lights" autocomplete="off"></label>
+      <label class="search">${icon('search')}<span class="sr">Search tracks and lights</span><input id="search" type="search" placeholder="What are you looking for?" autocomplete="off"></label>
       <p class="room-line" id="room-line"></p>
       <div class="cat-chips" role="group" aria-label="Category">${CATS.map(([k, label, ic]) => `<button type="button" class="cat-chip" data-cat="${k}" aria-pressed="false">${icon(ic)}<span>${label}</span></button>`).join('')}</div>
       <p class="add-hint" id="add-hint"></p>
@@ -1126,7 +1121,7 @@ function renderList() {
   $('#shop-list').innerHTML = `
     <div class="list-head"><h2 class="list-title" id="chosen-heading" tabindex="-1">In the room${count ? ` <small class="list-count">${runs(L).length} track${runs(L).length === 1 ? '' : 's'} · ${L.lights.length} light${L.lights.length === 1 ? '' : 's'}</small>` : ''}</h2>${L.tracks.length ? iconButton('remove', 'Remove all tracks and lights', 'data-action="clear-ask"', 'remove-all') : ''}</div>
     ${app.clearAsk && L.tracks.length ? `<div class="clear-ask" role="alertdialog" aria-label="Remove everything?"><p><b>Remove all tracks and lights?</b> Undo brings them back.</p><div class="room-ask-keys"><button type="button" class="primary" data-action="clear-all">Remove all</button><button type="button" data-action="clear-cancel">Cancel</button></div></div>` : ''}
-    ${count ? '' : `<p class="empty-list">Add a track, then pick lights to clip onto it.</p><button type="button" class="with-icon soft-button" data-tab="add">${icon('plus')}<span>Add a track</span></button>`}
+    ${count ? '' : `<p class="empty-list">Nothing here yet.</p><button type="button" class="with-icon soft-button" data-tab="add">${icon('plus')}<span>Add a track</span></button>`}
     ${issues.length ? `<div class="warnings" role="group" aria-label="Things to check"><div class="pick-label">${icon('warning')}<span>Check ${issues.length}</span>${infoButton('checks-info', 'About these checks', popText('Warnings never stop you.', 'Red and amber dots in the room show where.', 'Archilight checks them with your enquiry.'))}</div>${issues.map((i) => `<button type="button" class="warning ${i.severity}" data-marker="${esc(T.markerKey(i))}" data-pick="${i.where.light ? 'light' : 'track'}" data-id="${esc(i.where.light || i.where.track)}" title="${esc(issueWhere(L, i))}"><span class="sr">${esc(issueWhere(L, i))}: </span>${esc(i.message)}</button>`).join('')}</div>` : ''}
     ${rows.length ? `<ul class="picks">${rows.map((r) => {
       const tr = L.tracks.find((x) => x.id === r.id);
