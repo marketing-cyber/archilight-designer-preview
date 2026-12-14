@@ -1289,3 +1289,8 @@ body:has(.room-ask:not(:empty)) .toast { display: none; }
 .problem-pill b { font-weight: 600; }
 .problem-pill small { color: var(--c-meta); white-space: nowrap; }
 @media (max-width: 599px) { .problem-pill { max-width: calc(100vw - 100px); padding: 6px 10px; } }
+.problem-pill { font-size: var(--fs-body); line-height: 1.4; max-width: 380px; }
+.problem-pill small { color: var(--c-title); font-weight: 600; font-size: inherit; }
+.problem-pill.is-advice { border-left-color: #c98a1a; }
+.problem-pill.is-advice .ui-icon { color: #c98a1a; }
+@media (max-width: 599px) { .problem-pill { font-size: var(--fs-meta); } }

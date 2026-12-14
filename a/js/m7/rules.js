@@ -37,6 +37,7 @@ export const MESSAGES = {
     ? 'Keep the track at least 10 cm from the wall.'
     : 'Keep the track at least 10 cm from the corners, ceiling and floor.'),
   opening: () => 'This track crosses or comes too close to a window or door. Keep it 30 cm away.',
+  hood: () => 'This light shines onto the rangehood, so the bench under it gets little light. Move it 0.6 m or more from the back wall, or along to one side of the hood.',
   'units-chimney': () => 'This track or its lights run into the rangehood chimney, which goes up to the ceiling. Keep the track at least 0.4 m from the back wall here.',
   'units-ceiling': () => 'Lights on this track hang down into the kitchen cupboards or rangehood. Move the track at least 0.6 m from the back wall, or use shorter lights.',
   'units-above': () => 'This track is too close above the kitchen cupboards: its lights would sit in them. Keep it 0.3 m above them, or move it to another wall or the ceiling.',
@@ -79,6 +80,18 @@ function unitsBelow(L, t) {
   const chimney = steps.some(k => near(at(k))) || lights.some(([p]) => near(p));
   if (chimney) return 'chimney';
   return steps.some(k => inside(at(k), under)) || lights.some(([p, z]) => inside(p, z)) ? 'units' : false;
+}
+
+// A ceiling light pointing down onto the rangehood canopy (0.9 m wide, 0.55 m out from the back wall,
+// either side of the chimney): its light lands on the hood, not the bench.
+const HOOD_HALF_MM = 450, HOOD_DEPTH_MM = 550;
+function shinesOnHood(L, t, l) {
+  if (t.surface !== 'ceiling' || (l.aim && l.aim !== 'down' && l.tiltDeg > 15)) return false;
+  const chim = L.room.openings.find(o => o.kind === 'chimney' && o.wall === 'n');
+  if (!chim) return false;
+  const a = pointOf(L, t, 'start'), b = pointOf(L, t, 'end'), k = l.offsetMm / Math.max(1, t.lengthMm);
+  const x = a.x + (b.x - a.x) * k, y = a.y + (b.y - a.y) * k, mid = (chim.u0 + chim.u1) / 2;
+  return Math.abs(x - mid) < HOOD_HALF_MM && y < HOOD_DEPTH_MM + 50;
 }
 
 function checkPlacement(L, t, out) {
@@ -144,6 +157,7 @@ function checkLights(L, t, out) {
   let total = 0;
   for (const { l, found, span } of onTrack) {
     const where = { track: t.id, light: l.id };
+    if (shinesOnHood(L, t, l)) out.push(issue('hood', 'advice', where, MESSAGES.hood()));
     total += found.variant.lengthMm;
     if (t.type === 'M7O' ? !fitsStand(found.family) : !found.family.compat.includes(t.type)) out.push(issue('compat', 'problem', where, MESSAGES.compat(t.type)));
     if (span.start < 0 || span.end > t.lengthMm) out.push(issue('past-end', 'problem', where, MESSAGES['past-end']()));

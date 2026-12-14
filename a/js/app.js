@@ -946,11 +946,13 @@ function lightChipHtml() {
 // The first real problem (red), in words, under the light chip: the red dot in the room alone is
 // easy to miss. A tap picks the track or light it is about.
 function problemPill() {
-  const L = app.state, bad = check(L).filter((i) => i.severity === 'problem');
+  // Problems first (red); with none, advice (amber).
+  const L = app.state, all = check(L), red = all.filter((i) => i.severity === 'problem');
+  const bad = red.length ? red : all;
   if (!bad.length) return '';
   const i = bad[0], more = bad.length > 1 ? ` <small>+${bad.length - 1} more</small>` : '';
   const where = issueWhere(L, i).split(':')[0].split(' (')[0];
-  return `<button type="button" class="problem-pill" data-pick="${i.where.light ? 'light' : 'track'}" data-id="${esc(i.where.light || i.where.track)}" title="${esc(i.message)}">${icon('warning')}<span><b>${esc(where)}</b> ${esc(i.message.split('. ')[0])}.${more}</span></button>`;
+  return `<button type="button" class="problem-pill${red.length ? '' : ' is-advice'}" data-pick="${i.where.light ? 'light' : 'track'}" data-id="${esc(i.where.light || i.where.track)}" title="${esc(i.message)}">${icon('warning')}<span><b>${esc(where)}</b> ${esc(i.message.split('. ')[0])}.${more}</span></button>`;
 }
 
 function renderLightChip() {
